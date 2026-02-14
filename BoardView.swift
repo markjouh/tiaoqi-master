@@ -130,6 +130,7 @@ struct BoardView: View {
                 .overlay {
                     // Dragged piece — rendered above everything, dynamic lighting
                     if let di = dragIndex, game.pieces[di] >= 0 {
+                        let isPlayerPiece = game.pieces[di] == 0
                         let pt = Board.screenPoint(for: di, spacing: spacing)
                         let dragPos = CGPoint(
                             x: center.x + pt.x + dragOffset.width,
@@ -140,9 +141,13 @@ struct BoardView: View {
                         Circle()
                             .fill(
                                 RadialGradient(
-                                    colors: [Color(red: 0.4, green: 0.48, blue: 0.72),
-                                             Color(red: 0.18, green: 0.24, blue: 0.5),
-                                             Color(red: 0.05, green: 0.08, blue: 0.28)],
+                                    colors: isPlayerPiece
+                                        ? [Color(red: 0.4, green: 0.48, blue: 0.72),
+                                           Color(red: 0.18, green: 0.24, blue: 0.5),
+                                           Color(red: 0.05, green: 0.08, blue: 0.28)]
+                                        : [Color(red: 1.0, green: 0.98, blue: 0.95),
+                                           Color(red: 0.88, green: 0.85, blue: 0.8),
+                                           Color(red: 0.7, green: 0.67, blue: 0.6)],
                                     center: hlCenter,
                                     startRadius: 0,
                                     endRadius: pieceSize * 0.55
@@ -248,7 +253,7 @@ struct BoardView: View {
                                     let dx = loc.x - (center.x + pt.x)
                                     let dy = loc.y - (center.y + pt.y)
                                     if dx * dx + dy * dy < r * r {
-                                        if game.pieces[i] == 0 && game.currentPlayer == 0 {
+                                        if game.pieces[i] == game.currentPlayer && (!game.cpuEnabled || game.currentPlayer == 0) {
                                             // During hop chain, only the hopping piece is draggable
                                             if game.isHopping && game.selectedPiece != i { break }
                                             if game.selectedPiece != i {
@@ -344,7 +349,9 @@ struct BoardView: View {
                                   ? Color(red: 0.15, green: 0.2, blue: 0.45)
                                   : Color(red: 0.85, green: 0.82, blue: 0.76))
                             .frame(width: 14, height: 14)
-                        Text(game.currentPlayer == 0 ? "Your Turn" : "CPU's Turn")
+                        Text(game.currentPlayer == 0
+                             ? "Blue's Turn"
+                             : game.cpuEnabled ? "CPU's Turn" : "White's Turn")
                             .font(.subheadline.weight(.semibold))
                     }
                     .padding(.horizontal, 14)
