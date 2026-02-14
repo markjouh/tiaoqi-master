@@ -100,10 +100,14 @@ class GameState: ObservableObject {
 
     private func performCPUTurn() {
         guard cpuEnabled && model.currentPlayer == 1 else { return }
-        let moves = model.allMoves(for: 1)
-        guard let move = moves.randomElement() else { return }
-        let path = model.hopPath(from: move.from, to: move.to)
+        let snapshot = model
         Task {
+            // Think off the main thread so gestures stay responsive
+            let move = await Task.detached {
+                Engine.bestMove(game: snapshot, player: 1)
+            }.value
+            guard let move else { return }
+            let path = model.hopPath(from: move.from, to: move.to)
             try? await Task.sleep(for: .milliseconds(400))
             for i in 0..<path.count - 1 {
                 let src = path[i]
