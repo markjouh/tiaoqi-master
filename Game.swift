@@ -11,18 +11,15 @@ struct Game {
     }
 
     /// Single hop destinations from `origin` in each of 6 directions.
-    func singleHops(from origin: Int) -> Set<Int> {
-        var board = pieces
-        board[origin] = -1
-
-        var result = Set<Int>()
+    func singleHops(from origin: Int) -> [Int] {
+        var result: [Int] = []
 
         for dir in 0..<6 {
             var v = origin
             var dist = 0
 
-            // Walk through empty cells in this direction
-            while v >= 0 && board[v] == -1 {
+            // Walk through empty cells in this direction (origin counts as empty)
+            while v >= 0 && (pieces[v] == -1 || v == origin) {
                 v = Board.directions[v][dir]
                 dist += 1
             }
@@ -33,14 +30,14 @@ struct Game {
             var ok = true
             for _ in 0..<dist {
                 v = Board.directions[v][dir]
-                guard v >= 0 && board[v] == -1 else {
+                guard v >= 0 && (pieces[v] == -1 || v == origin) else {
                     ok = false
                     break
                 }
             }
 
             if ok {
-                result.insert(v)
+                result.append(v)
             }
         }
 
@@ -48,32 +45,36 @@ struct Game {
     }
 
     /// 1-step adjacent moves to empty neighbors.
-    func adjacentMoves(from origin: Int) -> Set<Int> {
-        var result = Set<Int>()
+    func adjacentMoves(from origin: Int) -> [Int] {
+        var result: [Int] = []
+        let dirs = Board.directions[origin]
         for dir in 0..<6 {
-            let n = Board.directions[origin][dir]
+            let n = dirs[dir]
             if n >= 0 && pieces[n] == -1 {
-                result.insert(n)
+                result.append(n)
             }
         }
         return result
     }
 
     /// Full BFS hop chain — all positions reachable via repeated single hops.
-    func allReachable(from origin: Int) -> Set<Int> {
-        var visited = Set<Int>()
+    func allReachable(from origin: Int) -> [Int] {
+        var visited = Array(repeating: false, count: pieces.count)
         var queue = [origin]
+        var result: [Int] = []
 
         while !queue.isEmpty {
             let current = queue.removeFirst()
-            let hops = singleHops(from: current)
-            for dest in hops where !visited.contains(dest) && dest != origin {
-                visited.insert(dest)
-                queue.append(dest)
+            for dest in singleHops(from: current) {
+                if !visited[dest] && dest != origin {
+                    visited[dest] = true
+                    result.append(dest)
+                    queue.append(dest)
+                }
             }
         }
 
-        return visited
+        return result
     }
 
     /// Move a piece from one position to another.
@@ -86,7 +87,10 @@ struct Game {
     func allMoves(for player: Int) -> [(from: Int, to: Int)] {
         var result: [(from: Int, to: Int)] = []
         for i in 0..<pieces.count where pieces[i] == player {
-            for dest in allReachable(from: i).union(adjacentMoves(from: i)) {
+            for dest in allReachable(from: i) {
+                result.append((from: i, to: dest))
+            }
+            for dest in adjacentMoves(from: i) {
                 result.append((from: i, to: dest))
             }
         }
@@ -120,6 +124,12 @@ struct Game {
             }
         }
         return [origin, destination]
+    }
+
+    /// Check whether a player has moved all 10 pieces into the opposite triangle.
+    func hasWon(player: Int) -> Bool {
+        let goal = player == 0 ? Board.corners[0] : Board.corners[3]
+        return goal.allSatisfy { pieces[$0] == player }
     }
 
     /// Flip the current player.

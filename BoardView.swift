@@ -1,13 +1,5 @@
 import SwiftUI
-
-/// Light direction from a point light source to a board position.
-/// Returns a normalized (dx, dy) pointing away from the light.
-private func lightDir(from lightPos: CGPoint, to pos: CGPoint) -> (x: CGFloat, y: CGFloat) {
-    let dx = pos.x - lightPos.x
-    let dy = pos.y - lightPos.y
-    let d = max(sqrt(dx * dx + dy * dy), 1)
-    return (dx / d, dy / d)
-}
+import UIKit
 
 struct BoardView: View {
     @StateObject private var game = GameState()
@@ -16,6 +8,16 @@ struct BoardView: View {
     @State private var dragOffset: CGSize = .zero
     @State private var hoverTarget: Int?
     @State private var wobblePhase: CGFloat = 0
+    @State private var holdTask: Task<Void, Never>?
+    @State private var holdProgress: CGFloat = 1.0
+    @State private var deferredDrag: Int?
+    @State private var ripplePos: CGPoint?
+    @State private var rippleScale: CGFloat = 0
+    @State private var rippleOpacity: Double = 0
+    @State private var dotPulse = false
+    @State private var dragLiftScale: CGFloat = 1.0
+    @State private var thinkingDotPhase = false
+    @State private var celebrationPhase: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -27,11 +29,9 @@ struct BoardView: View {
             let holeSize = spacing * 0.8
             let pieceSize = holeSize
             let center = CGPoint(x: frameW / 2, y: frameH / 2)
-            // Point light source — above and to the left
-            let lightPos = CGPoint(x: center.x - spacing * 5, y: center.y - spacing * 8)
 
             ZStack {
-                Color(red: 0.82, green: 0.65, blue: 0.42)
+                Color(red: 0.76, green: 0.58, blue: 0.36)
                     .ignoresSafeArea()
 
                 ZStack {
@@ -41,85 +41,30 @@ struct BoardView: View {
                         let point = Board.screenPoint(for: index, spacing: spacing)
                         let isDragged = dragIndex == index
                         let elemPos = CGPoint(x: center.x + point.x, y: center.y + point.y)
-                        let ld = lightDir(from: lightPos, to: elemPos)
-                        // Hole (divot) — dark center for depth, directional light inside
+
+                        // Hole
                         Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        Color(red: 0.4, green: 0.28, blue: 0.16),
-                                        Color(red: 0.55, green: 0.4, blue: 0.25)
-                                    ],
-                                    center: .center,
-                                    startRadius: 0,
-                                    endRadius: holeSize / 2
-                                )
-                            )
-                            .overlay(
-                                // Light hits the inner wall facing the source
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.12), .clear, Color.black.opacity(0.1)],
-                                        startPoint: UnitPoint(x: 0.5 - ld.x * 0.5, y: 0.5 - ld.y * 0.5),
-                                        endPoint: UnitPoint(x: 0.5 + ld.x * 0.5, y: 0.5 + ld.y * 0.5)
-                                    )
-                                )
-                            )
-                            .overlay(
-                                // Rim catches light on the lit side
-                                Circle().stroke(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.2), Color.black.opacity(0.12)],
-                                        startPoint: UnitPoint(x: 0.5 - ld.x * 0.5, y: 0.5 - ld.y * 0.5),
-                                        endPoint: UnitPoint(x: 0.5 + ld.x * 0.5, y: 0.5 + ld.y * 0.5)
-                                    ), lineWidth: 1)
-                            )
+                            .fill(Color(red: 0.58, green: 0.44, blue: 0.28))
                             .frame(width: holeSize, height: holeSize)
                             .position(elemPos)
 
                         // Valid move indicator
                         if game.validMoves.contains(index) {
                             Circle()
-                                .fill(Color.white.opacity(0.25))
-                                .frame(width: holeSize * 0.6, height: holeSize * 0.6)
+                                .fill(Color.white.opacity(0.3))
+                                .frame(width: holeSize * 0.45, height: holeSize * 0.45)
+                                .scaleEffect(dotPulse ? 1.1 : 0.9)
                                 .position(elemPos)
+                                .transition(.scale(scale: 0.3).combined(with: .opacity))
                         }
 
-                        // Piece (marble) — skip if being dragged
+                        // Piece — skip if being dragged
                         if game.pieces[index] >= 0 && !isDragged {
                             let isPlayer = game.pieces[index] == 0
-                            let hlCenter = UnitPoint(x: 0.5 - ld.x * 0.18, y: 0.5 - ld.y * 0.22)
-                            Circle()
-                                .fill(
-                                    RadialGradient(
-                                        colors: isPlayer
-                                            ? [Color(red: 0.4, green: 0.48, blue: 0.72),
-                                               Color(red: 0.18, green: 0.24, blue: 0.5),
-                                               Color(red: 0.05, green: 0.08, blue: 0.28)]
-                                            : [Color(red: 1.0, green: 0.98, blue: 0.95),
-                                               Color(red: 0.88, green: 0.85, blue: 0.8),
-                                               Color(red: 0.7, green: 0.67, blue: 0.6)],
-                                        center: hlCenter,
-                                        startRadius: 0,
-                                        endRadius: pieceSize * 0.55
-                                    )
-                                )
-                                .overlay(
-                                    Circle().fill(
-                                        RadialGradient(
-                                            colors: [Color.white.opacity(0.7), Color.white.opacity(0.15), .clear],
-                                            center: UnitPoint(x: 0.5 - ld.x * 0.22, y: 0.5 - ld.y * 0.28),
-                                            startRadius: 0,
-                                            endRadius: pieceSize * 0.35
-                                        )
-                                    )
-                                )
-                                .overlay(
-                                    Circle()
-                                        .stroke(Color.white.opacity(0.25), lineWidth: 0.5)
-                                )
-                                .shadow(color: .black.opacity(0.4), radius: 2, x: ld.x * 2, y: ld.y * 2)
-                                .frame(width: pieceSize, height: pieceSize)
+                            PieceView(isPlayer: isPlayer, size: pieceSize)
+                                .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                                .scaleEffect(game.settlingPiece == index ? 1.08 : 1.0)
+                                .animation(.spring(response: 0.15, dampingFraction: 0.4), value: game.settleGen)
                                 .position(elemPos)
                                 .modifier(WobbleEffect(phase: game.shakingPiece == index ? wobblePhase : 0))
                         }
@@ -128,7 +73,7 @@ struct BoardView: View {
                 .frame(width: frameW, height: frameH)
                 .drawingGroup()
                 .overlay {
-                    // Dragged piece — rendered above everything, dynamic lighting
+                    // Dragged piece — animated lift
                     if let di = dragIndex, game.pieces[di] >= 0 {
                         let isPlayerPiece = game.pieces[di] == 0
                         let pt = Board.screenPoint(for: di, spacing: spacing)
@@ -136,80 +81,22 @@ struct BoardView: View {
                             x: center.x + pt.x + dragOffset.width,
                             y: center.y + pt.y + dragOffset.height
                         )
-                        let ld = lightDir(from: lightPos, to: dragPos)
-                        let hlCenter = UnitPoint(x: 0.5 - ld.x * 0.18, y: 0.5 - ld.y * 0.22)
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: isPlayerPiece
-                                        ? [Color(red: 0.4, green: 0.48, blue: 0.72),
-                                           Color(red: 0.18, green: 0.24, blue: 0.5),
-                                           Color(red: 0.05, green: 0.08, blue: 0.28)]
-                                        : [Color(red: 1.0, green: 0.98, blue: 0.95),
-                                           Color(red: 0.88, green: 0.85, blue: 0.8),
-                                           Color(red: 0.7, green: 0.67, blue: 0.6)],
-                                    center: hlCenter,
-                                    startRadius: 0,
-                                    endRadius: pieceSize * 0.55
-                                )
-                            )
-                            .overlay(
-                                Circle().fill(
-                                    RadialGradient(
-                                        colors: [Color.white.opacity(0.7), Color.white.opacity(0.15), .clear],
-                                        center: UnitPoint(x: 0.5 - ld.x * 0.22, y: 0.5 - ld.y * 0.28),
-                                        startRadius: 0,
-                                        endRadius: pieceSize * 0.35
-                                    )
-                                )
-                            )
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.25), lineWidth: 0.5)
-                            )
-                            .shadow(color: .black.opacity(0.45), radius: 8, x: ld.x * 8, y: ld.y * 8)
-                            .frame(width: pieceSize, height: pieceSize)
-                            .scaleEffect(1.12)
+                        PieceView(isPlayer: isPlayerPiece, size: pieceSize)
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 4)
+                            .scaleEffect(dragLiftScale)
                             .position(dragPos)
                     }
 
-                    // CPU animated piece — glides between hops
+                    // CPU animated piece
                     if let ci = game.cpuAnimIndex {
                         let pt = Board.screenPoint(for: ci, spacing: spacing)
                         let animPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
-                        let ld = lightDir(from: lightPos, to: animPos)
-                        let hlCenter = UnitPoint(x: 0.5 - ld.x * 0.18, y: 0.5 - ld.y * 0.22)
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [Color(red: 1.0, green: 0.98, blue: 0.95),
-                                             Color(red: 0.88, green: 0.85, blue: 0.8),
-                                             Color(red: 0.7, green: 0.67, blue: 0.6)],
-                                    center: hlCenter,
-                                    startRadius: 0,
-                                    endRadius: pieceSize * 0.55
-                                )
-                            )
-                            .overlay(
-                                Circle().fill(
-                                    RadialGradient(
-                                        colors: [Color.white.opacity(0.7), Color.white.opacity(0.15), .clear],
-                                        center: UnitPoint(x: 0.5 - ld.x * 0.22, y: 0.5 - ld.y * 0.28),
-                                        startRadius: 0,
-                                        endRadius: pieceSize * 0.35
-                                    )
-                                )
-                            )
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.25), lineWidth: 0.5)
-                            )
-                            .shadow(color: .black.opacity(0.4), radius: 4, x: ld.x * 3, y: ld.y * 3)
-                            .frame(width: pieceSize, height: pieceSize)
+                        PieceView(isPlayer: false, size: pieceSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
                             .position(animPos)
                     }
 
-                    // Move arcs — each fades independently after 1.5s
+                    // Move arcs
                     ForEach(game.arcs) { arc in
                         let fromPt = Board.screenPoint(for: arc.from, spacing: spacing)
                         let toPt = Board.screenPoint(for: arc.to, spacing: spacing)
@@ -222,7 +109,7 @@ struct BoardView: View {
                         .transition(.opacity)
                     }
 
-                    // Hover preview arrow while dragging over a valid target
+                    // Hover preview arrow
                     if let di = dragIndex, let ht = hoverTarget {
                         let fromPt = Board.screenPoint(for: di, spacing: spacing)
                         let toPt = Board.screenPoint(for: ht, spacing: spacing)
@@ -233,19 +120,45 @@ struct BoardView: View {
                         .stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }
 
-                    // Selected piece glow — stationary pulse around the piece
+                    // Selected piece ring / hold progress — warm gold
                     if let sel = game.selectedPiece, dragIndex != sel {
                         let pt = Board.screenPoint(for: sel, spacing: spacing)
-                        let glowPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
-                        PieceGlow(size: pieceSize)
-                            .position(glowPos)
+                        let ringPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                        Circle()
+                            .trim(from: 0, to: holdProgress)
+                            .stroke(
+                                AngularGradient(
+                                    colors: [
+                                        Color(red: 1.0, green: 0.92, blue: 0.7),
+                                        Color(red: 0.95, green: 0.85, blue: 0.6),
+                                        Color(red: 1.0, green: 0.92, blue: 0.7)
+                                    ],
+                                    center: .center
+                                ),
+                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                            )
+                            .frame(width: pieceSize + 7, height: pieceSize + 7)
+                            .rotationEffect(.degrees(-90))
+                            .shadow(color: Color(red: 1.0, green: 0.9, blue: 0.6).opacity(0.3), radius: 3)
+                            .position(ringPos)
+                    }
+
+                    // End-turn ripple
+                    if let rp = ripplePos {
+                        let ringSize = pieceSize + 6
+                        Circle()
+                            .stroke(Color.white.opacity(rippleOpacity), lineWidth: 1.5)
+                            .frame(width: ringSize, height: ringSize)
+                            .scaleEffect(rippleScale)
+                            .position(rp)
+                            .allowsHitTesting(false)
                     }
                 }
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            if dragIndex == nil {
+                            if dragIndex == nil && holdTask == nil && deferredDrag == nil {
                                 let loc = value.startLocation
                                 let r = holeSize / 2
                                 for i in 0..<Board.count {
@@ -253,21 +166,71 @@ struct BoardView: View {
                                     let dx = loc.x - (center.x + pt.x)
                                     let dy = loc.y - (center.y + pt.y)
                                     if dx * dx + dy * dy < r * r {
-                                        if game.pieces[i] == game.currentPlayer && (!game.cpuEnabled || game.currentPlayer == 0) {
-                                            // During hop chain, only the hopping piece is draggable
+                                        if game.pieces[i] == 0 && game.currentPlayer == 0 {
                                             if game.isHopping && game.selectedPiece != i { break }
-                                            if game.selectedPiece != i {
-                                                game.tap(i)
+                                            if game.isHopping && game.selectedPiece == i {
+                                                // Defer drag — hold to end turn, or drag to continue
+                                                deferredDrag = i
+                                                holdTask = Task { @MainActor in
+                                                    try? await Task.sleep(for: .milliseconds(250))
+                                                    guard !Task.isCancelled else { return }
+                                                    withAnimation(.easeOut(duration: 0.5)) {
+                                                        holdProgress = 0
+                                                    }
+                                                    try? await Task.sleep(for: .milliseconds(520))
+                                                    guard !Task.isCancelled else { return }
+                                                    holdProgress = 1.0
+                                                    if let sel = game.selectedPiece {
+                                                        let pt = Board.screenPoint(for: sel, spacing: spacing)
+                                                        ripplePos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                                                        rippleScale = 1.0
+                                                        rippleOpacity = 0.6
+                                                        withAnimation(.spring(response: 0.3, dampingFraction: 1.0)) {
+                                                            rippleScale = 1.8
+                                                            rippleOpacity = 0
+                                                        }
+                                                    }
+                                                    SoundEngine.shared.play(.turnEnd)
+                                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                                    game.endTurn()
+                                                }
+                                            } else {
+                                                if game.selectedPiece != i {
+                                                    game.tap(i)
+                                                }
+                                                dragIndex = i
+                                                SoundEngine.shared.play(.pickup)
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                withAnimation(.spring(response: 0.2, dampingFraction: 0.6)) {
+                                                    dragLiftScale = 1.15
+                                                }
                                             }
-                                            dragIndex = i
                                         }
                                         break
                                     }
                                 }
                             }
+
+                            // Deferred drag: promote to real drag once finger moves
+                            if let di = deferredDrag, dragIndex == nil {
+                                let dist = value.translation.width * value.translation.width
+                                    + value.translation.height * value.translation.height
+                                if dist > 36 { // ~6pt
+                                    holdTask?.cancel()
+                                    holdTask = nil
+                                    holdProgress = 1.0
+                                    dragIndex = di
+                                    deferredDrag = nil
+                                    SoundEngine.shared.play(.pickup)
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.spring(response: 0.2, dampingFraction: 0.6)) {
+                                        dragLiftScale = 1.15
+                                    }
+                                }
+                            }
+
                             if let dragged = dragIndex {
                                 dragOffset = value.translation
-                                // Find nearest valid move for hover preview
                                 let draggedPt = Board.screenPoint(for: dragged, spacing: spacing)
                                 let curX = center.x + draggedPt.x + value.translation.width
                                 let curY = center.y + draggedPt.y + value.translation.height
@@ -288,7 +251,12 @@ struct BoardView: View {
                             }
                         }
                         .onEnded { value in
-                            if let dragged = dragIndex {
+                            // Cancel any in-progress hold
+                            if holdTask != nil {
+                                holdTask?.cancel()
+                                holdTask = nil
+                                holdProgress = 1.0
+                            } else if let dragged = dragIndex {
                                 let draggedPt = Board.screenPoint(for: dragged, spacing: spacing)
                                 let dropX = center.x + draggedPt.x + value.translation.width
                                 let dropY = center.y + draggedPt.y + value.translation.height
@@ -308,10 +276,12 @@ struct BoardView: View {
                                 }
 
                                 if let target = best {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                     game.tap(target)
+                                } else {
+                                    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                                 }
                             } else {
-                                // No drag — treat as tap
                                 let loc = value.startLocation
                                 let r = holeSize / 2
                                 for i in 0..<Board.count {
@@ -326,9 +296,19 @@ struct BoardView: View {
                             }
 
                             hoverTarget = nil
-                            withAnimation(.spring(response: 0.2, dampingFraction: 0.75)) {
-                                dragIndex = nil
-                                dragOffset = .zero
+                            deferredDrag = nil
+                            withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) {
+                                dragLiftScale = 1.0
+                            }
+                            if dragIndex != nil {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    dragOffset = .zero
+                                }
+                                // Clear dragIndex after the snap-back animation
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(250))
+                                    dragIndex = nil
+                                }
                             }
                         }
                 )
@@ -340,40 +320,157 @@ struct BoardView: View {
                         wobblePhase += 1
                     }
                 }
-
-                // Turn indicator + controls
-                VStack {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(game.currentPlayer == 0
-                                  ? Color(red: 0.15, green: 0.2, blue: 0.45)
-                                  : Color(red: 0.85, green: 0.82, blue: 0.76))
-                            .frame(width: 14, height: 14)
-                        Text(game.currentPlayer == 0
-                             ? "Blue's Turn"
-                             : game.cpuEnabled ? "CPU's Turn" : "White's Turn")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .glassEffect(.clear)
-
-                    Spacer()
-
-                    HStack {
-                        Spacer()
-                        Button {
-                            game.endTurn()
-                        } label: {
-                            Text("End Turn")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 10)
-                        }
-                        .glassEffect(.clear.interactive())
+                .onChange(of: game.cpuFinishedAt) { _, newVal in
+                    guard let idx = newVal else { return }
+                    let pt = Board.screenPoint(for: idx, spacing: spacing)
+                    ripplePos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                    rippleScale = 0.5
+                    rippleOpacity = 0.6
+                    withAnimation(.spring(response: 0.3, dampingFraction: 1.0)) {
+                        rippleScale = 1.8
+                        rippleOpacity = 0
                     }
                 }
+                .onChange(of: game.validMoves.isEmpty) { _, empty in
+                    if !empty {
+                        dotPulse = false
+                        withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                            dotPulse = true
+                        }
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: game.selectedPiece)
+                .sensoryFeedback(.selection, trigger: hoverTarget)
+                .sensoryFeedback(.error, trigger: game.shakeGen)
+                .sensoryFeedback(.impact(weight: .light, intensity: 0.4), trigger: game.cpuHopLanded)
+
+                // Noise texture
+                Canvas { context, size in
+                    for _ in 0..<Int(size.width * size.height * 0.03) {
+                        let x = CGFloat.random(in: 0..<size.width)
+                        let y = CGFloat.random(in: 0..<size.height)
+                        let bright = CGFloat.random(in: 0...1)
+                        context.fill(
+                            Path(CGRect(x: x, y: y, width: 1, height: 1)),
+                            with: .color(bright > 0.5
+                                         ? Color.white.opacity(0.03)
+                                         : Color.black.opacity(0.03))
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+
+                // Vignette
+                RadialGradient(
+                    colors: [.clear, .black.opacity(0.18)],
+                    center: .center,
+                    startRadius: min(geometry.size.width, geometry.size.height) * 0.35,
+                    endRadius: max(geometry.size.width, geometry.size.height) * 0.75
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+                // CPU commentary — frosted pill
+                VStack {
+                    if game.winner == nil {
+                        if let comment = game.cpuComment {
+                            Text(comment)
+                                .font(.system(.title, design: .serif))
+                                .italic()
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.5), radius: 4)
+                                .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        } else if game.cpuThinking {
+                            HStack(spacing: 4) {
+                                ForEach(0..<3, id: \.self) { i in
+                                    Circle()
+                                        .fill(Color.white.opacity(0.4))
+                                        .frame(width: 5, height: 5)
+                                        .scaleEffect(thinkingDotPhase ? 1.0 : 0.5)
+                                        .animation(
+                                            .easeInOut(duration: 0.6)
+                                                .repeatForever(autoreverses: true)
+                                                .delay(Double(i) * 0.15),
+                                            value: thinkingDotPhase
+                                        )
+                                }
+                            }
+                            .transition(.opacity)
+                            .onAppear { thinkingDotPhase = true }
+                            .onDisappear { thinkingDotPhase = false }
+                        }
+                    }
+                    Spacer()
+                }
                 .padding()
+                .allowsHitTesting(false)
+
+                // Game over overlay
+                if let winner = game.winner {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+
+                    // Win celebration shimmer
+                    if winner == 0 {
+                        let maxRadius = max(geometry.size.width, geometry.size.height) * 0.8
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        Color.white.opacity(0.0),
+                                        Color.white.opacity(0.15),
+                                        Color.white.opacity(0.0)
+                                    ],
+                                    center: .center,
+                                    startRadius: celebrationPhase * maxRadius * 0.8,
+                                    endRadius: celebrationPhase * maxRadius
+                                )
+                            )
+                            .frame(width: maxRadius * 2, height: maxRadius * 2)
+                            .allowsHitTesting(false)
+                            .onAppear {
+                                withAnimation(.easeOut(duration: 0.8)) {
+                                    celebrationPhase = 1.0
+                                }
+                            }
+                    }
+
+                    VStack(spacing: 16) {
+                        Text(winner == 0 ? "You Win!" : "You Lose")
+                            .font(.system(size: 42, weight: .bold, design: .serif))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 8)
+
+                        Button {
+                            celebrationPhase = 0
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                game.resetGame()
+                            }
+                        } label: {
+                            Text("Play Again")
+                                .font(.system(.title3, design: .serif))
+                                .fontWeight(.medium)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 28)
+                                .padding(.vertical, 12)
+                                .background(
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.2))
+                                        .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                                )
+                        }
+                        .buttonStyle(CeramicButtonStyle())
+                    }
+                    .transition(
+                        .asymmetric(
+                            insertion: .scale(scale: 0.7).combined(with: .opacity),
+                            removal: .opacity
+                        )
+                    )
+                }
             }
             .simultaneousGesture(
                 MagnificationGesture()
@@ -387,6 +484,39 @@ struct BoardView: View {
                     }
             )
         }
+    }
+}
+
+/// Ceramic piece — flat color with hard-edged light/shadow crescents.
+struct PieceView: View {
+    let isPlayer: Bool
+    let size: CGFloat
+
+    var body: some View {
+        let base = isPlayer
+            ? Color(red: 0.14, green: 0.20, blue: 0.34)
+            : Color(red: 0.93, green: 0.90, blue: 0.84)
+
+        ZStack {
+            Circle().fill(base)
+
+            // Highlight — small oval catch, upper-left
+            Ellipse()
+                .fill(Color.white.opacity(isPlayer ? 0.18 : 0.30))
+                .frame(width: size * 0.24, height: size * 0.12)
+                .rotationEffect(.degrees(-30))
+                .offset(x: -size * 0.14, y: -size * 0.24)
+
+            // Outline
+            Circle()
+                .strokeBorder(
+                    isPlayer
+                        ? Color(red: 0.08, green: 0.12, blue: 0.22)
+                        : Color(red: 0.78, green: 0.75, blue: 0.68),
+                    lineWidth: 1.5
+                )
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -419,50 +549,62 @@ struct WoodSurface: View {
                 )
             }
 
-            // Grain lines — variable spacing and density
-            var baseY = -size.height * 0.3
-            for i in 0..<90 {
-                let fi = CGFloat(i)
-                let gap = size.height / 55 * (0.5 + abs(sin(fi * 0.9 + 0.3)))
-                baseY += gap
-
-                let thickness = 0.4 + abs(sin(fi * 0.7)) * 1.8
-                let alpha = 0.03 + abs(sin(fi * 1.3)) * 0.06
-
+            // Grain lines — wavy strokes running slightly diagonal
+            let grainCount = 55
+            let step = size.height / CGFloat(grainCount)
+            let skew: CGFloat = 0.15 // rise per unit of horizontal travel
+            for i in 0..<grainCount {
+                let baseY = CGFloat(i) * step - size.width * skew * 0.5
+                let phase = CGFloat(i) * 0.7
+                let alpha = Double.random(in: 0.035...0.08)
+                let dark = Bool.random()
                 var path = Path()
-                path.move(to: CGPoint(x: 0, y: baseY))
-                for x in stride(from: CGFloat(0), through: size.width, by: 8) {
-                    let y = baseY + x * 0.06
-                        + sin(x / 120 + fi * 0.4) * 3.5
-                        + sin(x / 45 + fi * 0.8) * 1.5
-                        + sin(x / 250 + fi * 0.15) * 6
-                    path.addLine(to: CGPoint(x: x, y: y))
+                let segments = 20
+                for s in 0...segments {
+                    let x = size.width * CGFloat(s) / CGFloat(segments)
+                    let waveY = baseY + x * skew
+                        + sin(x * 0.008 + phase) * 7
+                        + sin(x * 0.02 + phase * 1.3) * 2.5
+                    if s == 0 { path.move(to: CGPoint(x: x, y: waveY)) }
+                    else { path.addLine(to: CGPoint(x: x, y: waveY)) }
                 }
                 context.stroke(
                     path,
-                    with: .color(Color(red: 0.4, green: 0.25, blue: 0.1).opacity(alpha)),
-                    lineWidth: thickness
+                    with: .color(dark ? Color.black.opacity(alpha) : Color.white.opacity(alpha * 0.6)),
+                    lineWidth: CGFloat.random(in: 0.5...1.8)
                 )
             }
 
-            // Directional lighting — bright top, darker bottom
-            context.fill(
-                Path(CGRect(origin: .zero, size: size)),
-                with: .linearGradient(
-                    Gradient(colors: [
-                        Color.white.opacity(0.08),
-                        Color.clear,
-                        Color.black.opacity(0.08)
-                    ]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
+            // Burls — small oval knots
+            let burls: [(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat)] = [
+                (0.3, 0.4, 0.06, 0.045),
+                (0.7, 0.25, 0.045, 0.055),
+                (0.55, 0.75, 0.055, 0.035),
+                (0.15, 0.6, 0.035, 0.045),
+            ]
+            for burl in burls {
+                let cx = burl.x * size.width
+                let cy = burl.y * size.height
+                let w = burl.w * size.width
+                let h = burl.h * size.height
+                for ring in 0..<4 {
+                    let scale = 1.0 - CGFloat(ring) * 0.22
+                    let rect = CGRect(
+                        x: cx - w * scale / 2, y: cy - h * scale / 2,
+                        width: w * scale, height: h * scale
+                    )
+                    context.stroke(
+                        Ellipse().path(in: rect),
+                        with: .color(Color.black.opacity(0.05)),
+                        lineWidth: 0.7
+                    )
+                }
+            }
         }
     }
 }
 
-/// Arcing arrow between two points — curves perpendicular to the line.
+/// Arcing arrow between two points.
 struct MoveArrow: Shape {
     let from: CGPoint
     let to: CGPoint
@@ -471,7 +613,6 @@ struct MoveArrow: Shape {
         let dx = to.x - from.x
         let dy = to.y - from.y
         let len = max(sqrt(dx * dx + dy * dy), 1)
-        // Pick the perpendicular that points upward (negative y)
         var nx = -dy / len
         var ny = dx / len
         if ny > 0 { nx = -nx; ny = -ny }
@@ -482,7 +623,6 @@ struct MoveArrow: Shape {
         p.move(to: from)
         p.addQuadCurve(to: to, control: ctrl)
 
-        // Arrowhead along the curve tangent at endpoint
         let angle = atan2(to.y - ctrl.y, to.x - ctrl.x)
         let headLen: CGFloat = 8
         let spread: CGFloat = .pi / 5
@@ -496,32 +636,17 @@ struct MoveArrow: Shape {
     }
 }
 
-/// Pulsing radial glow — self-contained view with its own animation lifecycle.
-struct PieceGlow: View {
-    let size: CGFloat
-    @State private var pulse = false
-
-    var body: some View {
-        Circle()
-            .fill(
-                RadialGradient(
-                    colors: [.white.opacity(pulse ? 0.3 : 0.0), .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: size * 0.9
-                )
-            )
-            .frame(width: size * 1.8, height: size * 1.8)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
+struct CeramicButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .opacity(configuration.isPressed ? 0.8 : 1.0)
+            .animation(.spring(response: 0.15, dampingFraction: 0.7),
+                       value: configuration.isPressed)
     }
 }
 
 /// Controlled shake driven by an incrementing phase.
-/// Each integer→integer transition produces one shake cycle via the fractional part.
 struct WobbleEffect: ViewModifier, Animatable {
     var phase: CGFloat
 
