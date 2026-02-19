@@ -50,12 +50,25 @@ struct BoardView: View {
 
                         // Valid move indicator
                         if game.validMoves.contains(index) {
-                            Circle()
-                                .fill(Color.white.opacity(0.3))
-                                .frame(width: holeSize * 0.45, height: holeSize * 0.45)
-                                .scaleEffect(dotPulse ? 1.1 : 0.9)
-                                .position(elemPos)
-                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                            let isAdjacentMove = !game.isHopping
+                                && game.selectedPiece.map { Board.neighbors[$0].contains(index) } == true
+
+                            let dotSize = holeSize * 0.45
+                            if isAdjacentMove {
+                                Circle()
+                                    .fill(Color.white.opacity(0.4))
+                                    .frame(width: dotSize, height: dotSize)
+                                    .scaleEffect(dotPulse ? 1.1 : 0.9)
+                                    .position(elemPos)
+                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                            } else {
+                                Circle()
+                                    .stroke(Color.white.opacity(0.4), lineWidth: 2.5)
+                                    .frame(width: dotSize, height: dotSize)
+                                    .scaleEffect(dotPulse ? 1.1 : 0.9)
+                                    .position(elemPos)
+                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                            }
                         }
 
                         // Piece — skip if being dragged
@@ -87,6 +100,16 @@ struct BoardView: View {
                             .position(dragPos)
                     }
 
+                    // Player tap-animated piece
+                    if let ti = game.tapAnimIndex {
+                        let pt = Board.screenPoint(for: ti, spacing: spacing)
+                        let animPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                        PieceView(isPlayer: true, size: pieceSize)
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 4)
+                            .scaleEffect(1.12)
+                            .position(animPos)
+                    }
+
                     // CPU animated piece
                     if let ci = game.cpuAnimIndex {
                         let pt = Board.screenPoint(for: ci, spacing: spacing)
@@ -96,7 +119,7 @@ struct BoardView: View {
                             .position(animPos)
                     }
 
-                    // Move arcs
+                    // Move arcs (jumps only)
                     ForEach(game.arcs) { arc in
                         let fromPt = Board.screenPoint(for: arc.from, spacing: spacing)
                         let toPt = Board.screenPoint(for: arc.to, spacing: spacing)
@@ -104,21 +127,52 @@ struct BoardView: View {
                             from: CGPoint(x: center.x + fromPt.x, y: center.y + fromPt.y),
                             to: CGPoint(x: center.x + toPt.x, y: center.y + toPt.y)
                         )
-                        .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                         .shadow(color: .black.opacity(0.3), radius: 2)
                         .transition(.opacity)
                     }
 
-                    // Hover preview arrow
-                    if let di = dragIndex, let ht = hoverTarget {
+                    // Long hop numbered gap overlay (old — fading out)
+                    if let old = game.hopOverlayOld {
+                        ForEach(0..<old.labels.count, id: \.self) { i in
+                            let label = old.labels[i]
+                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
+                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                            Text("\(label.number)")
+                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .shadow(color: .black.opacity(0.5), radius: 2)
+                                .position(pos)
+                                .opacity(game.hopOverlayOldVisible ? 1 : 0)
+                        }
+                    }
+
+                    // Long hop numbered gap overlay (current)
+                    if let overlay = game.hopOverlay {
+                        ForEach(0..<overlay.labels.count, id: \.self) { i in
+                            let label = overlay.labels[i]
+                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
+                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                            Text("\(label.number)")
+                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .shadow(color: .black.opacity(0.5), radius: 2)
+                                .position(pos)
+                                .opacity(game.hopOverlayVisible ? 1 : 0)
+                        }
+                    }
+
+                    // Hover preview arrow (jumps only)
+                    if let di = dragIndex, let ht = hoverTarget, !Board.neighbors[di].contains(ht) {
                         let fromPt = Board.screenPoint(for: di, spacing: spacing)
                         let toPt = Board.screenPoint(for: ht, spacing: spacing)
                         MoveArrow(
                             from: CGPoint(x: center.x + fromPt.x, y: center.y + fromPt.y),
                             to: CGPoint(x: center.x + toPt.x, y: center.y + toPt.y)
                         )
-                        .stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     }
+
 
                     // Selected piece ring / hold progress — warm gold
                     if let sel = game.selectedPiece, dragIndex != sel {
@@ -139,6 +193,28 @@ struct BoardView: View {
                             )
                             .frame(width: pieceSize + 7, height: pieceSize + 7)
                             .rotationEffect(.degrees(-90))
+                            .shadow(color: Color(red: 1.0, green: 0.9, blue: 0.6).opacity(0.3), radius: 3)
+                            .position(ringPos)
+                    }
+
+                    // Tutorial highlight ring
+                    if let th = game.tutorialHighlight, game.selectedPiece != th {
+                        let pt = Board.screenPoint(for: th, spacing: spacing)
+                        let ringPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                        Circle()
+                            .stroke(
+                                AngularGradient(
+                                    colors: [
+                                        Color(red: 1.0, green: 0.92, blue: 0.7),
+                                        Color(red: 0.95, green: 0.85, blue: 0.6),
+                                        Color(red: 1.0, green: 0.92, blue: 0.7)
+                                    ],
+                                    center: .center
+                                ),
+                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                            )
+                            .frame(width: pieceSize + 7, height: pieceSize + 7)
+                            .scaleEffect(dotPulse ? 1.06 : 0.96)
                             .shadow(color: Color(red: 1.0, green: 0.9, blue: 0.6).opacity(0.3), radius: 3)
                             .position(ringPos)
                     }
@@ -168,7 +244,7 @@ struct BoardView: View {
                                     if dx * dx + dy * dy < r * r {
                                         if game.pieces[i] == 0 && game.currentPlayer == 0 {
                                             if game.isHopping && game.selectedPiece != i { break }
-                                            if game.isHopping && game.selectedPiece == i {
+                                            if game.isHopping && game.selectedPiece == i && (game.tutorialStep != .hopSecond || game.validMoves.isEmpty) {
                                                 // Defer drag — hold to end turn, or drag to continue
                                                 deferredDrag = i
                                                 holdTask = Task { @MainActor in
@@ -197,6 +273,7 @@ struct BoardView: View {
                                             } else {
                                                 if game.selectedPiece != i {
                                                     game.tap(i)
+                                                    guard game.selectedPiece == i else { break }
                                                 }
                                                 dragIndex = i
                                                 SoundEngine.shared.play(.pickup)
@@ -249,6 +326,7 @@ struct BoardView: View {
                                 }
                                 hoverTarget = best
                             }
+
                         }
                         .onEnded { value in
                             // Cancel any in-progress hold
@@ -277,6 +355,7 @@ struct BoardView: View {
 
                                 if let target = best {
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    game.skipNextTapAnim = true
                                     game.tap(target)
                                 } else {
                                     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
@@ -378,6 +457,7 @@ struct BoardView: View {
                             Text(comment)
                                 .font(.system(.title, design: .serif))
                                 .italic()
+                                .multilineTextAlignment(.center)
                                 .foregroundStyle(.white)
                                 .shadow(color: .black.opacity(0.5), radius: 4)
                                 .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -604,7 +684,7 @@ struct WoodSurface: View {
     }
 }
 
-/// Arcing arrow between two points.
+/// Arcing arrow between two points for jump moves.
 struct MoveArrow: Shape {
     let from: CGPoint
     let to: CGPoint
@@ -616,16 +696,16 @@ struct MoveArrow: Shape {
         var nx = -dy / len
         var ny = dx / len
         if ny > 0 { nx = -nx; ny = -ny }
-        let ctrl = CGPoint(x: (from.x + to.x) / 2 + nx * len * 0.18,
-                           y: (from.y + to.y) / 2 + ny * len * 0.18)
+        let ctrl = CGPoint(x: (from.x + to.x) / 2 + nx * len * 0.25,
+                           y: (from.y + to.y) / 2 + ny * len * 0.25)
 
         var p = Path()
         p.move(to: from)
         p.addQuadCurve(to: to, control: ctrl)
 
         let angle = atan2(to.y - ctrl.y, to.x - ctrl.x)
-        let headLen: CGFloat = 8
-        let spread: CGFloat = .pi / 5
+        let headLen: CGFloat = 11
+        let spread: CGFloat = .pi / 4
         p.move(to: to)
         p.addLine(to: CGPoint(x: to.x - headLen * cos(angle - spread),
                                y: to.y - headLen * sin(angle - spread)))
