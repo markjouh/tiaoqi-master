@@ -197,27 +197,17 @@ struct BoardView: View {
                             .position(ringPos)
                     }
 
-                    // Tutorial highlight ring
-                    if let th = game.tutorialHighlight, game.selectedPiece != th {
-                        let pt = Board.screenPoint(for: th, spacing: spacing)
-                        let ringPos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
-                        Circle()
-                            .stroke(
-                                AngularGradient(
-                                    colors: [
-                                        Color(red: 1.0, green: 0.92, blue: 0.7),
-                                        Color(red: 0.95, green: 0.85, blue: 0.6),
-                                        Color(red: 1.0, green: 0.92, blue: 0.7)
-                                    ],
-                                    center: .center
-                                ),
-                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                            )
-                            .frame(width: pieceSize + 7, height: pieceSize + 7)
-                            .scaleEffect(dotPulse ? 1.06 : 0.96)
-                            .shadow(color: Color(red: 1.0, green: 0.9, blue: 0.6).opacity(0.3), radius: 3)
-                            .position(ringPos)
-                    }
+                    // Tutorial arrow
+                    TutorialArrowView(size: holeSize)
+                        .phaseAnimator([false, true]) { content, phase in
+                            content.offset(y: phase ? -5 : 5)
+                        } animation: { _ in .easeInOut(duration: 0.8) }
+                        .position(
+                            x: center.x + Board.screenPoint(for: game.tutorialArrowTarget ?? 0, spacing: spacing).x,
+                            y: center.y + Board.screenPoint(for: game.tutorialArrowTarget ?? 0, spacing: spacing).y - holeSize * 1.5
+                        )
+                        .opacity(game.tutorialArrowVisible ? 1 : 0)
+                        .allowsHitTesting(false)
 
                     // End-turn ripple
                     if let rp = ripplePos {
@@ -266,7 +256,6 @@ struct BoardView: View {
                                                             rippleOpacity = 0
                                                         }
                                                     }
-                                                    SoundEngine.shared.play(.turnEnd)
                                                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                                                     game.endTurn()
                                                 }
@@ -723,6 +712,63 @@ struct CeramicButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1.0)
             .animation(.spring(response: 0.15, dampingFraction: 0.7),
                        value: configuration.isPressed)
+    }
+}
+
+/// Downward-pointing arrow shape with rounded top corners.
+struct ArrowShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let cx = rect.midX
+        let bodyW = rect.width * 0.44
+        let bodyLeft = cx - bodyW / 2
+        let bodyRight = cx + bodyW / 2
+        let headH = rect.height * 0.35
+        let bodyH = rect.height - headH
+        let r = bodyW * 0.25
+
+        var p = Path()
+        p.move(to: CGPoint(x: bodyLeft + r, y: 0))
+        p.addLine(to: CGPoint(x: bodyRight - r, y: 0))
+        p.addArc(tangent1End: CGPoint(x: bodyRight, y: 0),
+                 tangent2End: CGPoint(x: bodyRight, y: r), radius: r)
+        p.addLine(to: CGPoint(x: bodyRight, y: bodyH))
+        p.addLine(to: CGPoint(x: rect.maxX, y: bodyH))
+        p.addLine(to: CGPoint(x: cx, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: bodyH))
+        p.addLine(to: CGPoint(x: bodyLeft, y: bodyH))
+        p.addLine(to: CGPoint(x: bodyLeft, y: r))
+        p.addArc(tangent1End: CGPoint(x: bodyLeft, y: 0),
+                 tangent2End: CGPoint(x: bodyLeft + r, y: 0), radius: r)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Big floating tutorial arrow.
+struct TutorialArrowView: View {
+    let size: CGFloat
+
+    var body: some View {
+        let w = size * 0.9
+        let h = size * 1.6
+
+        ArrowShape()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 1.0, green: 0.9, blue: 0.5),
+                        Color(red: 0.95, green: 0.8, blue: 0.35)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay(
+                ArrowShape()
+                    .stroke(Color.white.opacity(0.4), lineWidth: 1.5)
+            )
+            .frame(width: w, height: h)
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
     }
 }
 

@@ -47,6 +47,8 @@ class GameState: ObservableObject {
     @Published var cpuHopLanded = 0
     @Published var tutorialStep: TutorialStep? = .selectFirst
     @Published var tutorialHighlight: Int? = nil
+    @Published var tutorialArrowTarget: Int? = nil
+    @Published var tutorialArrowVisible = false
     @Published var hopOverlay: HopOverlay?
     @Published var hopOverlayVisible = false
     @Published var hopOverlayOld: HopOverlay?
@@ -74,6 +76,8 @@ class GameState: ObservableObject {
 
     init() {
         tutorialHighlight = 111
+        tutorialArrowTarget = 111
+        tutorialArrowVisible = true
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(800))
             showTutorialText("Start with this piece.")
@@ -82,6 +86,43 @@ class GameState: ObservableObject {
 
     private func showTutorialText(_ text: String) {
         showReaction(text)
+    }
+
+    private func snapArrowPosition(_ cell: Int) {
+        var t = Transaction(animation: nil)
+        t.disablesAnimations = true
+        withTransaction(t) { tutorialArrowTarget = cell }
+    }
+
+    private func setArrowTarget(_ target: Int?, move: Bool = false) {
+        if let target {
+            if move && tutorialArrowVisible {
+                // Deferred so the animation isn't swallowed by other @Published changes
+                Task { @MainActor in
+                    withAnimation(.easeInOut(duration: 0.5)) {
+                        tutorialArrowTarget = target
+                    }
+                }
+            } else if tutorialArrowVisible {
+                // Crossfade: fade out, snap position, fade in
+                withAnimation(.easeOut(duration: 0.2)) { tutorialArrowVisible = false }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    snapArrowPosition(target)
+                    try? await Task.sleep(for: .milliseconds(50))
+                    withAnimation(.easeIn(duration: 0.25)) { tutorialArrowVisible = true }
+                }
+            } else {
+                // Appear from hidden — force-snap position, then fade in
+                snapArrowPosition(target)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    withAnimation(.easeIn(duration: 0.25)) { tutorialArrowVisible = true }
+                }
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.25)) { tutorialArrowVisible = false }
+        }
     }
 
     // Saved between finishPlayerTurn and performCPUTurn for analysis
@@ -127,6 +168,8 @@ class GameState: ObservableObject {
         rankedMovesTask = nil
         tutorialStep = nil
         tutorialHighlight = nil
+        tutorialArrowTarget = nil
+        tutorialArrowVisible = false
         hasShownLongHopTutorial = false
         hopOverlay = nil
         hopOverlayVisible = false
@@ -227,15 +270,18 @@ class GameState: ObservableObject {
                     validMoves = [102]
                     tutorialStep = .moveFirst
                     tutorialHighlight = nil
+                    setArrowTarget(102, move: true)
                     showTutorialText("Move it forward.")
                 } else if tutorialStep == .selectSecond {
                     tutorialStep = .moveSecond
                     tutorialHighlight = nil
+                    setArrowTarget(111, move: true)
                     showTutorialText("Hop over the other piece.")
                 } else if tutorialStep == .longHopSelect {
                     validMoves = [longHopDest]
                     tutorialStep = .longHopMove
                     tutorialHighlight = nil
+                    setArrowTarget(longHopDest, move: true)
                     showTutorialText("Jump the gap.")
                 }
             } else if !isHopping {
@@ -255,15 +301,18 @@ class GameState: ObservableObject {
                 validMoves = [102]
                 tutorialStep = .moveFirst
                 tutorialHighlight = nil
+                setArrowTarget(102, move: true)
                 showTutorialText("Move it forward.")
             } else if tutorialStep == .selectSecond {
                 tutorialStep = .moveSecond
                 tutorialHighlight = nil
+                setArrowTarget(111, move: true)
                 showTutorialText("Hop over the other piece.")
             } else if tutorialStep == .longHopSelect {
                 validMoves = [longHopDest]
                 tutorialStep = .longHopMove
                 tutorialHighlight = nil
+                setArrowTarget(longHopDest, move: true)
                 showTutorialText("Jump the gap.")
             }
         } else if model.pieces[index] >= 0 {
@@ -295,12 +344,15 @@ class GameState: ObservableObject {
             } else if tutorialStep == .moveSecond {
                 validMoves = [89]
                 tutorialStep = .hopSecond
+                setArrowTarget(89, move: true)
                 showTutorialText("Jumps don't end your turn. Keep going.")
             } else if tutorialStep == .hopSecond {
                 validMoves = []
+                setArrowTarget(nil)
                 showTutorialText("Hold to end your turn.")
             } else if tutorialStep == .longHopMove {
                 tutorialStep = nil
+                setArrowTarget(nil)
                 hasShownLongHopTutorial = true
                 showComment("You can hop over any piece, as long as the space matches on both sides.", duration: 6)
             }
@@ -429,12 +481,13 @@ class GameState: ObservableObject {
         cancelChainIdleTimer()
         guard model.currentPlayer == 0, let sel = selectedPiece else { return }
         if tutorialStep == .hopSecond && !validMoves.isEmpty { return }
-        finishPlayerTurn(movedTo: sel)
+        finishPlayerTurn(movedTo: sel, fromHold: true)
     }
 
     // MARK: - Commentary
 
-    private func finishPlayerTurn(movedTo: Int) {
+    private func finishPlayerTurn(movedTo: Int, fromHold: Bool = false) {
+        if fromHold { SoundEngine.shared.play(.turnEnd) }
         lastPlayerFrom = playerMoveOrigin
         lastPlayerTo = movedTo
         lastPlayerHops = playerHopCount
@@ -454,6 +507,7 @@ class GameState: ObservableObject {
 
         if tutorialStep == .moveFirst {
             tutorialStep = .waitCPU1
+            setArrowTarget(nil)
             showTutorialText("Steps end your turn.")
         } else if tutorialStep == .hopSecond {
             tutorialStep = .waitCPU2
@@ -611,8 +665,10 @@ class GameState: ObservableObject {
 
             let path = model.hopPath(from: move.from, to: move.to)
             // Slower pauses early on so the player can follow along
-            let hopPause: ClosedRange<Int> = cpuTurnCount <= 4
-                ? 400...700 : 80...250
+            // Between-hop pause: 1500ms on turn 1 → 250ms by turn 10+
+            let t = min(cpuTurnCount, 10)
+            let basePause = 1500 - (t - 1) * 1250 / 9  // 1500…250
+            let hopPause = max(basePause - 50, 80)...basePause + 50
 
             for i in 0..<path.count - 1 {
                 let src = path[i]
@@ -663,10 +719,12 @@ class GameState: ObservableObject {
             if tutorialStep == .waitCPU1 {
                 tutorialStep = .selectSecond
                 tutorialHighlight = 118
+                setArrowTarget(118)
                 showTutorialText("Now try this piece.")
             } else if tutorialStep == .waitCPU2 {
                 tutorialStep = nil
                 tutorialHighlight = nil
+                setArrowTarget(nil)
                 showComment("Get all your pieces to my side. Your turn.")
             }
 
@@ -678,6 +736,7 @@ class GameState: ObservableObject {
                     longHopDir = hop.dir
                     tutorialStep = .longHopSelect
                     tutorialHighlight = hop.piece
+                    setArrowTarget(hop.piece)
                     showTutorialText("Try this one.")
                 }
             }
