@@ -475,6 +475,16 @@ struct BoardView: View {
                 .padding()
                 .allowsHitTesting(false)
 
+                // Debug score
+                VStack {
+                    Spacer()
+                    Text("You: \(game.debugPlayerDist)  CPU: \(game.debugCPUDist)  Lead: \(game.debugPlayerDist - game.debugCPUDist)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(.bottom, 8)
+                }
+                .allowsHitTesting(false)
+
                 // Game over overlay
                 if let winner = game.winner {
                     Color.black.opacity(0.45)

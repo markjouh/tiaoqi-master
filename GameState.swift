@@ -66,6 +66,7 @@ class GameState: ObservableObject {
     private var chainIdleTask: Task<Void, Never>?
     private var cpuTurnCount = 0
     private var playerMaxChain = 1
+    private var playerRankHistory: [Int] = []
 
     private static let chainIdleReminders = [
         "Remember, hold to end your turn.",
@@ -177,6 +178,7 @@ class GameState: ObservableObject {
         hopOverlayOldVisible = false
         cpuTurnCount = 0
         playerMaxChain = 1
+        playerRankHistory = []
     }
 
     private func addArc(from: Int, to: Int) {
@@ -348,7 +350,6 @@ class GameState: ObservableObject {
                 showTutorialText("Jumps don't end your turn. Keep going.")
             } else if tutorialStep == .hopSecond {
                 validMoves = []
-                setArrowTarget(nil)
                 showTutorialText("Hold to end your turn.")
             } else if tutorialStep == .longHopMove {
                 tutorialStep = nil
@@ -491,7 +492,10 @@ class GameState: ObservableObject {
         lastPlayerFrom = playerMoveOrigin
         lastPlayerTo = movedTo
         lastPlayerHops = playerHopCount
-        if playerHopCount > playerMaxChain { playerMaxChain = playerHopCount }
+        if let from = playerMoveOrigin {
+            let bfsDist = prePlayerGame.hopPath(from: from, to: movedTo).count - 1
+            if bfsDist > playerMaxChain { playerMaxChain = bfsDist }
+        }
         lastPlayerAdjacent = playerHopCount == 1 && !isHopping
         if let from = playerMoveOrigin {
             lastPlayerDist = Engine.hexDist(from, movedTo)
@@ -511,6 +515,7 @@ class GameState: ObservableObject {
             showTutorialText("Steps end your turn.")
         } else if tutorialStep == .hopSecond {
             tutorialStep = .waitCPU2
+            setArrowTarget(nil)
             dismissComment()
         }
 
@@ -613,6 +618,19 @@ class GameState: ObservableObject {
         playerMaxChain
     }
 
+    /// Sum of hex distances of all pieces to their goal — lower = closer to winning.
+    var debugPlayerDist: Int { Self.totalDist(game: model, player: 0) }
+    var debugCPUDist: Int { Self.totalDist(game: model, player: 1) }
+
+    static func totalDist(game: Game, player: Int) -> Int {
+        let target = player == 0 ? 0 : 120
+        var total = 0
+        for i in 0..<game.pieces.count where game.pieces[i] == player {
+            total += Engine.hexDist(i, target)
+        }
+        return total
+    }
+
     private func performCPUTurn() {
         guard model.currentPlayer == 1 else { return }
         cpuTurnCount += 1
@@ -648,16 +666,29 @@ class GameState: ObservableObject {
                 ) {
                     showReaction(reaction)
                 }
+                playerRankHistory.append(rank)
+                if playerRankHistory.count > 5 { playerRankHistory.removeFirst() }
             }
 
-            // Wait for CPU move, pick best within hop cap
+            // Wait for CPU move, filter by hop cap
             let ranked = await cpuTask.value
             thinkingTask.cancel()
             cpuThinking = false
-            let move = ranked.first(where: {
+            let eligible = ranked.filter {
                 snapshot.hopPath(from: $0.from, to: $0.to).count - 1 <= hopCap
-            })
-            guard let move else { return }
+            }
+            guard !eligible.isEmpty else { return }
+
+            // Skill-mirror: CPU plays at player's average rank + 1
+            let slop: Int
+            if playerRankHistory.isEmpty {
+                slop = 2  // default until we have data
+            } else {
+                let avg = (playerRankHistory.reduce(0, +) + playerRankHistory.count - 1) / playerRankHistory.count
+                slop = avg
+            }
+
+            let move = eligible[min(slop, eligible.count - 1)]
 
             if tutorialStep == nil {
                 dismissComment()
