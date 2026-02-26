@@ -86,6 +86,20 @@ struct BoardView: View {
                 .frame(width: frameW, height: frameH)
                 .drawingGroup()
                 .overlay {
+                    // Hint glow
+                    if let hi = game.hintPiece {
+                        let pt = Board.screenPoint(for: hi, spacing: spacing)
+                        Circle()
+                            .fill(Color.white.opacity(0.25))
+                            .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
+                            .blur(radius: 6)
+                            .phaseAnimator([false, true]) { content, phase in
+                                content.opacity(phase ? 1.0 : 0.5)
+                            } animation: { _ in .easeInOut(duration: 1.2) }
+                            .position(x: center.x + pt.x, y: center.y + pt.y)
+                            .transition(.opacity)
+                    }
+
                     // Dragged piece — animated lift
                     if let di = dragIndex, game.pieces[di] >= 0 {
                         let isPlayerPiece = game.pieces[di] == 0
@@ -443,8 +457,8 @@ struct BoardView: View {
                 VStack {
                     if game.winner == nil {
                         if let comment = game.cpuComment {
-                            Text(comment)
-                                .font(.system(.title, design: .serif))
+                            Text(Self.styledComment(comment))
+                                .font(.system(size: 28, weight: .regular, design: .serif))
                                 .italic()
                                 .multilineTextAlignment(.center)
                                 .foregroundStyle(.white)
@@ -485,70 +499,64 @@ struct BoardView: View {
                 }
                 .allowsHitTesting(false)
 
+            }
+            .overlay {
                 // Game over overlay
-                if let winner = game.winner {
-                    Color.black.opacity(0.45)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
+                if game.winner != nil {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
 
-                    // Win celebration shimmer
-                    if winner == 0 {
-                        let maxRadius = max(geometry.size.width, geometry.size.height) * 0.8
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        Color.white.opacity(0.0),
-                                        Color.white.opacity(0.15),
-                                        Color.white.opacity(0.0)
-                                    ],
-                                    center: .center,
-                                    startRadius: celebrationPhase * maxRadius * 0.8,
-                                    endRadius: celebrationPhase * maxRadius
+                        if game.winner == 0 {
+                            let maxRadius = max(geometry.size.width, geometry.size.height) * 0.8
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [
+                                            Color.white.opacity(0.0),
+                                            Color.white.opacity(0.15),
+                                            Color.white.opacity(0.0)
+                                        ],
+                                        center: .center,
+                                        startRadius: celebrationPhase * maxRadius * 0.8,
+                                        endRadius: celebrationPhase * maxRadius
+                                    )
                                 )
-                            )
-                            .frame(width: maxRadius * 2, height: maxRadius * 2)
-                            .allowsHitTesting(false)
-                            .onAppear {
-                                withAnimation(.easeOut(duration: 0.8)) {
-                                    celebrationPhase = 1.0
+                                .frame(width: maxRadius * 2, height: maxRadius * 2)
+                                .allowsHitTesting(false)
+                                .onAppear {
+                                    withAnimation(.easeOut(duration: 0.8)) {
+                                        celebrationPhase = 1.0
+                                    }
                                 }
-                            }
-                    }
-
-                    VStack(spacing: 16) {
-                        Text(winner == 0 ? "You Win!" : "You Lose")
-                            .font(.system(size: 42, weight: .bold, design: .serif))
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 8)
-
-                        Button {
-                            celebrationPhase = 0
-                            withAnimation(.easeInOut(duration: 0.3)) {
-                                game.resetGame()
-                            }
-                        } label: {
-                            Text("Play Again")
-                                .font(.system(.title3, design: .serif))
-                                .fontWeight(.medium)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 28)
-                                .padding(.vertical, 12)
-                                .background(
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.2))
-                                        .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
-                                )
                         }
-                        .buttonStyle(CeramicButtonStyle())
+
+                        VStack(spacing: 16) {
+                            Text(game.winner == 0 ? "You Win!" : "You Lose")
+                                .font(.system(size: 42, weight: .bold, design: .serif))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.6), radius: 8)
+
+                            Button {
+                                celebrationPhase = 0
+                                game.resetGame()
+                            } label: {
+                                Text("Play Again")
+                                    .font(.system(.title3, design: .serif))
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 28)
+                                    .padding(.vertical, 12)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color.white.opacity(0.2))
+                                            .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                                    )
+                            }
+                            .buttonStyle(CeramicButtonStyle())
+                        }
                     }
-                    .transition(
-                        .asymmetric(
-                            insertion: .scale(scale: 0.7).combined(with: .opacity),
-                            removal: .opacity
-                        )
-                    )
+                    .transition(.opacity)
                 }
             }
             .simultaneousGesture(
@@ -563,6 +571,26 @@ struct BoardView: View {
                     }
             )
         }
+    }
+
+    private static let highlightWords: Set<String> = ["step", "steps", "hop", "hops", "hopping", "chain"]
+
+    private static func styledComment(_ text: String) -> AttributedString {
+        var result = AttributedString()
+        let words = text.split(separator: " ", omittingEmptySubsequences: false)
+        for (i, word) in words.enumerated() {
+            var part = AttributedString(String(word))
+            let cleaned = word.lowercased().filter { $0.isLetter }
+            if highlightWords.contains(cleaned) {
+                part.font = .system(size: 28, weight: .semibold, design: .serif)
+                part.foregroundColor = Color(red: 1.0, green: 0.95, blue: 0.5)
+            }
+            result.append(part)
+            if i < words.count - 1 {
+                result.append(AttributedString(" "))
+            }
+        }
+        return result
     }
 }
 

@@ -1,0 +1,20 @@
+Commentary Interactions
+=======================
+
+GOOD (player doing well):
+  [x] Long chain (3+ hops) — Commentary.longChain(hopCount:)
+  [x] Long hop (dist >= 2 over pivot) — Commentary.longHop()
+  [x] Getting better (rank trend improving, 8+ turns in, once per 10 turns) — Commentary.gettingBetter()
+  [x] Setting up a long hop (creates 2+ gap setup without setting up opponent) — Commentary.settingUpHop()
+  [x] Destroying opponent's long hop setup (removes 2+ gap setup) — Commentary.destroyedSetup()
+
+BAD (player needs help):
+  [x] Not making long hops + one available → glow piece + comment — Commentary.longHopHint()
+  [x] Not moving forward (neutral/negative progress + bad rank) — Commentary.notMovingForward()
+
+NEUTRAL / ENVIRONMENTAL:
+  [x] Taking a long time on turn (~8s) — Commentary.takeYourTime()
+  [x] Tapping own pieces while hopping (2+ times) — Commentary.cantSwitchWhileHopping()
+  [x] Tapping opponent pieces (2+ times) — Commentary.notYourPiece()
+  [x] Selecting many pieces without committing (4+) — Commentary.indecisive()
+  [x] Circular hop chain (3+ extra hops beyond BFS optimal) — Commentary.circularChain()
