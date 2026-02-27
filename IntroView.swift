@@ -6,7 +6,7 @@ struct IntroView: View {
     @State private var page = 0
     @State private var textVisible = false
     @State private var outlineProgress: CGFloat = 0
-    @State private var outlineOpacity: Double = 0.2
+    @State private var outlineOpacity: Double = 0.45
     @State private var holeTraceProgress: CGFloat = 0
     @State private var pieceTraceProgress: CGFloat = 0
     @State private var pieceFillProgress: CGFloat = 0
@@ -134,9 +134,6 @@ struct IntroView: View {
             withAnimation(.easeIn(duration: 0.6)) {
                 textVisible = true
             }
-            withAnimation(.easeInOut(duration: 2.0).delay(0.4)) {
-                outlineProgress = 1
-            }
         }
         .onTapGesture {
             advance()
@@ -146,6 +143,7 @@ struct IntroView: View {
     private func advance() {
         if page < Self.pages.count - 1 {
             let nextPage = page + 1
+            SoundEngine.shared.play(.introTap)
             withAnimation(.easeOut(duration: 0.3)) {
                 textVisible = false
             }
@@ -157,21 +155,25 @@ struct IntroView: View {
                 }
                 switch nextPage {
                 case 1:
-                    withAnimation(.easeIn(duration: 0.8)) {
-                        outlineOpacity = 0.45
+                    withAnimation(.easeInOut(duration: 2.0)) {
+                        outlineProgress = 1
                     }
+                    SoundEngine.shared.play(.introOutline)
                 case 2:
                     withAnimation(.easeInOut(duration: 2.0)) {
                         pieceTraceProgress = 1
                     }
+                    SoundEngine.shared.play(.introTrace)
                 case 3:
                     withAnimation(.easeInOut(duration: 2.5)) {
                         holeTraceProgress = 1
                     }
+                    SoundEngine.shared.play(.introTrace)
                 case 4:
                     withAnimation(.linear(duration: 0.5)) {
                         pieceFillProgress = 1
                     }
+                    SoundEngine.shared.play(.introFill)
                 case 5:
                     withAnimation(.easeIn(duration: 1.0)) {
                         boardGlow = 1
@@ -179,11 +181,13 @@ struct IntroView: View {
                     withAnimation(.easeIn(duration: 0.5)) {
                         warpActive = true
                     }
+                    SoundEngine.shared.play(.introWarp)
                 default:
                     break
                 }
             }
         } else {
+            SoundEngine.shared.play(.introTap)
             withAnimation(.easeOut(duration: 0.6)) {
                 showIntro = false
             }
