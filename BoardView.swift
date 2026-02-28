@@ -3,6 +3,12 @@ import UIKit
 
 struct BoardView: View {
     @StateObject private var game = GameState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @ScaledMetric(relativeTo: .title) private var commentSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .largeTitle) private var winLoseSize: CGFloat = 42
     @State private var scale: CGFloat = 1.0
     @State private var dragIndex: Int?
     @State private var dragOffset: CGSize = .zero
@@ -18,6 +24,9 @@ struct BoardView: View {
     @State private var dragLiftScale: CGFloat = 1.0
     @State private var thinkingDotPhase = false
     @State private var celebrationPhase: CGFloat = 0
+
+    private var highContrast: Bool { contrast == .increased }
+    private var boldText: Bool { legibilityWeight == .bold }
 
     var body: some View {
         GeometryReader { geometry in
@@ -56,18 +65,18 @@ struct BoardView: View {
                             let dotSize = holeSize * 0.45
                             if isAdjacentMove {
                                 Circle()
-                                    .fill(Color.white.opacity(0.4))
+                                    .fill(Color.white.opacity(highContrast ? 0.7 : 0.4))
                                     .frame(width: dotSize, height: dotSize)
-                                    .scaleEffect(dotPulse ? 1.1 : 0.9)
+                                    .scaleEffect(reduceMotion ? 1.0 : (dotPulse ? 1.1 : 0.9))
                                     .position(elemPos)
-                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                             } else {
                                 Circle()
-                                    .stroke(Color.white.opacity(0.4), lineWidth: 2.5)
+                                    .stroke(Color.white.opacity(highContrast ? 0.7 : 0.4), lineWidth: boldText ? 3.5 : (highContrast ? 3.0 : 2.5))
                                     .frame(width: dotSize, height: dotSize)
-                                    .scaleEffect(dotPulse ? 1.1 : 0.9)
+                                    .scaleEffect(reduceMotion ? 1.0 : (dotPulse ? 1.1 : 0.9))
                                     .position(elemPos)
-                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                             }
                         }
 
@@ -79,7 +88,7 @@ struct BoardView: View {
                                 .scaleEffect(game.settlingPiece == index ? 1.08 : 1.0)
                                 .animation(.spring(response: 0.15, dampingFraction: 0.4), value: game.settleGen)
                                 .position(elemPos)
-                                .modifier(WobbleEffect(phase: game.shakingPiece == index ? wobblePhase : 0))
+                                .modifier(WobbleEffect(phase: !reduceMotion && game.shakingPiece == index ? wobblePhase : 0))
                         }
                     }
                 }
@@ -89,15 +98,25 @@ struct BoardView: View {
                     // Hint glow
                     if let hi = game.hintPiece {
                         let pt = Board.screenPoint(for: hi, spacing: spacing)
-                        Circle()
-                            .fill(Color.white.opacity(0.25))
-                            .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
-                            .blur(radius: 6)
-                            .phaseAnimator([false, true]) { content, phase in
-                                content.opacity(phase ? 1.0 : 0.5)
-                            } animation: { _ in .easeInOut(duration: 1.2) }
-                            .position(x: center.x + pt.x, y: center.y + pt.y)
-                            .transition(.opacity)
+                        let glowOpacity = highContrast ? 0.45 : 0.25
+                        if reduceMotion {
+                            Circle()
+                                .fill(Color.white.opacity(glowOpacity))
+                                .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
+                                .blur(radius: 6)
+                                .position(x: center.x + pt.x, y: center.y + pt.y)
+                                .transition(.opacity)
+                        } else {
+                            Circle()
+                                .fill(Color.white.opacity(glowOpacity))
+                                .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
+                                .blur(radius: 6)
+                                .phaseAnimator([false, true]) { content, phase in
+                                    content.opacity(phase ? 1.0 : 0.5)
+                                } animation: { _ in .easeInOut(duration: 1.2) }
+                                .position(x: center.x + pt.x, y: center.y + pt.y)
+                                .transition(.opacity)
+                        }
                     }
 
                     // Dragged piece — animated lift
@@ -141,7 +160,7 @@ struct BoardView: View {
                             from: CGPoint(x: center.x + fromPt.x, y: center.y + fromPt.y),
                             to: CGPoint(x: center.x + toPt.x, y: center.y + toPt.y)
                         )
-                        .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white.opacity(highContrast ? 0.9 : 0.7), style: StrokeStyle(lineWidth: boldText ? 3.5 : 2.5, lineCap: .round, lineJoin: .round))
                         .shadow(color: .black.opacity(0.3), radius: 2)
                         .transition(.opacity)
                     }
@@ -154,7 +173,7 @@ struct BoardView: View {
                             let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
                             Text("\(label.number)")
                                 .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(.white.opacity(highContrast ? 1.0 : 0.8))
                                 .shadow(color: .black.opacity(0.5), radius: 2)
                                 .position(pos)
                                 .opacity(game.hopOverlayOldVisible ? 1 : 0)
@@ -169,7 +188,7 @@ struct BoardView: View {
                             let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
                             Text("\(label.number)")
                                 .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(.white.opacity(highContrast ? 1.0 : 0.8))
                                 .shadow(color: .black.opacity(0.5), radius: 2)
                                 .position(pos)
                                 .opacity(game.hopOverlayVisible ? 1 : 0)
@@ -184,7 +203,7 @@ struct BoardView: View {
                             from: CGPoint(x: center.x + fromPt.x, y: center.y + fromPt.y),
                             to: CGPoint(x: center.x + toPt.x, y: center.y + toPt.y)
                         )
-                        .stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white.opacity(highContrast ? 0.5 : 0.3), style: StrokeStyle(lineWidth: boldText ? 3.5 : 2.5, lineCap: .round, lineJoin: .round))
                     }
 
 
@@ -203,7 +222,7 @@ struct BoardView: View {
                                     ],
                                     center: .center
                                 ),
-                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                                style: StrokeStyle(lineWidth: boldText ? 5.0 : 3.5, lineCap: .round)
                             )
                             .frame(width: pieceSize + 7, height: pieceSize + 7)
                             .rotationEffect(.degrees(-90))
@@ -213,9 +232,7 @@ struct BoardView: View {
 
                     // Tutorial arrow
                     TutorialArrowView(size: holeSize)
-                        .phaseAnimator([false, true]) { content, phase in
-                            content.offset(y: phase ? -5 : 5)
-                        } animation: { _ in .easeInOut(duration: 0.8) }
+                        .modifier(ArrowBounce(reduceMotion: reduceMotion))
                         .position(
                             x: center.x + Board.screenPoint(for: game.tutorialArrowTarget ?? 0, spacing: spacing).x,
                             y: center.y + Board.screenPoint(for: game.tutorialArrowTarget ?? 0, spacing: spacing).y - holeSize * 1.5
@@ -260,7 +277,7 @@ struct BoardView: View {
                                                     try? await Task.sleep(for: .milliseconds(520))
                                                     guard !Task.isCancelled else { return }
                                                     holdProgress = 1.0
-                                                    if let sel = game.selectedPiece {
+                                                    if !reduceMotion, let sel = game.selectedPiece {
                                                         let pt = Board.screenPoint(for: sel, spacing: spacing)
                                                         ripplePos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
                                                         rippleScale = 1.0
@@ -403,7 +420,7 @@ struct BoardView: View {
                     }
                 }
                 .onChange(of: game.cpuFinishedAt) { _, newVal in
-                    guard let idx = newVal else { return }
+                    guard let idx = newVal, !reduceMotion else { return }
                     let pt = Board.screenPoint(for: idx, spacing: spacing)
                     ripplePos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
                     rippleScale = 0.5
@@ -445,7 +462,7 @@ struct BoardView: View {
 
                 // Vignette
                 RadialGradient(
-                    colors: [.clear, .black.opacity(0.18)],
+                    colors: [.clear, .black.opacity(reduceTransparency ? 0.35 : 0.18)],
                     center: .center,
                     startRadius: min(geometry.size.width, geometry.size.height) * 0.35,
                     endRadius: max(geometry.size.width, geometry.size.height) * 0.75
@@ -457,8 +474,8 @@ struct BoardView: View {
                 VStack {
                     if game.winner == nil {
                         if let comment = game.cpuComment {
-                            Text(Self.styledComment(comment))
-                                .font(.system(size: 28, weight: .regular, design: .serif))
+                            Text(Self.styledComment(comment, size: commentSize))
+                                .font(.system(size: commentSize, weight: .regular, design: .serif))
                                 .italic()
                                 .multilineTextAlignment(.center)
                                 .foregroundStyle(.white)
@@ -468,10 +485,11 @@ struct BoardView: View {
                             HStack(spacing: 4) {
                                 ForEach(0..<3, id: \.self) { i in
                                     Circle()
-                                        .fill(Color.white.opacity(0.4))
+                                        .fill(Color.white.opacity(highContrast ? 0.7 : 0.4))
                                         .frame(width: 5, height: 5)
-                                        .scaleEffect(thinkingDotPhase ? 1.0 : 0.5)
+                                        .scaleEffect(reduceMotion ? 1.0 : (thinkingDotPhase ? 1.0 : 0.5))
                                         .animation(
+                                            reduceMotion ? nil :
                                             .easeInOut(duration: 0.6)
                                                 .repeatForever(autoreverses: true)
                                                 .delay(Double(i) * 0.15),
@@ -489,25 +507,16 @@ struct BoardView: View {
                 .padding()
                 .allowsHitTesting(false)
 
-                // Debug score
-                VStack {
-                    Spacer()
-                    Text("You: \(game.debugPlayerDist)  CPU: \(game.debugCPUDist)  Lead: \(game.debugPlayerDist - game.debugCPUDist)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .padding(.bottom, 8)
-                }
-                .allowsHitTesting(false)
 
             }
             .overlay {
                 // Game over overlay
                 if game.winner != nil {
                     ZStack {
-                        Color.black.opacity(0.45)
+                        Color.black.opacity(reduceTransparency ? 0.7 : 0.45)
                             .ignoresSafeArea()
 
-                        if game.winner == 0 {
+                        if game.winner == 0 && !reduceMotion {
                             let maxRadius = max(geometry.size.width, geometry.size.height) * 0.8
                             Circle()
                                 .fill(
@@ -533,7 +542,7 @@ struct BoardView: View {
 
                         VStack(spacing: 16) {
                             Text(game.winner == 0 ? "You Win!" : "You Lose")
-                                .font(.system(size: 42, weight: .bold, design: .serif))
+                                .font(.system(size: winLoseSize, weight: .bold, design: .serif))
                                 .foregroundStyle(.white)
                                 .shadow(color: .black.opacity(0.6), radius: 8)
 
@@ -549,8 +558,8 @@ struct BoardView: View {
                                     .padding(.vertical, 12)
                                     .background(
                                         Capsule()
-                                            .fill(Color.white.opacity(0.2))
-                                            .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                                            .fill(Color.white.opacity(highContrast ? 0.35 : 0.2))
+                                            .overlay(Capsule().stroke(Color.white.opacity(highContrast ? 0.8 : 0.5), lineWidth: boldText ? 2.0 : 1.0))
                                     )
                             }
                             .buttonStyle(CeramicButtonStyle())
@@ -575,14 +584,14 @@ struct BoardView: View {
 
     private static let highlightWords: Set<String> = ["step", "steps", "hop", "hops", "hopping", "chain"]
 
-    private static func styledComment(_ text: String) -> AttributedString {
+    private static func styledComment(_ text: String, size: CGFloat = 28) -> AttributedString {
         var result = AttributedString()
         let words = text.split(separator: " ", omittingEmptySubsequences: false)
         for (i, word) in words.enumerated() {
             var part = AttributedString(String(word))
             let cleaned = word.lowercased().filter { $0.isLetter }
             if highlightWords.contains(cleaned) {
-                part.font = .system(size: 28, weight: .semibold, design: .serif)
+                part.font = .system(size: size, weight: .semibold, design: .serif)
                 part.foregroundColor = Color(red: 1.0, green: 0.95, blue: 0.5)
             }
             result.append(part)
@@ -598,6 +607,8 @@ struct BoardView: View {
 struct PieceView: View {
     let isPlayer: Bool
     let size: CGFloat
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var diffWithoutColor
+    @Environment(\.legibilityWeight) private var legibilityWeight
 
     var body: some View {
         let base = isPlayer
@@ -614,13 +625,27 @@ struct PieceView: View {
                 .rotationEffect(.degrees(-30))
                 .offset(x: -size * 0.14, y: -size * 0.24)
 
+            // Symbol for colorblind differentiation
+            if diffWithoutColor && !isPlayer {
+                // Small X on CPU pieces
+                let stroke = size * 0.04
+                let arm = size * 0.14
+                Path { p in
+                    p.move(to: CGPoint(x: size / 2 - arm, y: size / 2 - arm))
+                    p.addLine(to: CGPoint(x: size / 2 + arm, y: size / 2 + arm))
+                    p.move(to: CGPoint(x: size / 2 + arm, y: size / 2 - arm))
+                    p.addLine(to: CGPoint(x: size / 2 - arm, y: size / 2 + arm))
+                }
+                .stroke(Color(red: 0.6, green: 0.57, blue: 0.5), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            }
+
             // Outline
             Circle()
                 .strokeBorder(
                     isPlayer
                         ? Color(red: 0.08, green: 0.12, blue: 0.22)
                         : Color(red: 0.78, green: 0.75, blue: 0.68),
-                    lineWidth: 1.5
+                    lineWidth: legibilityWeight == .bold ? 2.5 : 1.5
                 )
         }
         .frame(width: size, height: size)
@@ -785,10 +810,14 @@ struct ArrowShape: Shape {
 /// Big floating tutorial arrow.
 struct TutorialArrowView: View {
     let size: CGFloat
+    @Environment(\.legibilityWeight) private var legibilityWeight
 
     var body: some View {
-        let w = size * 0.9
-        let h = size * 1.6
+        let scale: CGFloat = legibilityWeight == .bold ? 1.35 : 1.0
+        let w = size * 0.9 * scale
+        let h = size * 1.6 * scale
+        // Offset upward so the tip stays at the same position
+        let tipOffset = size * 1.6 * (scale - 1) * 0.5
 
         ArrowShape()
             .fill(
@@ -806,7 +835,22 @@ struct TutorialArrowView: View {
                     .stroke(Color.white.opacity(0.4), lineWidth: 1.5)
             )
             .frame(width: w, height: h)
+            .offset(y: -tipOffset)
             .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+    }
+}
+
+/// Bouncing arrow, disabled when Reduce Motion is on.
+private struct ArrowBounce: ViewModifier {
+    let reduceMotion: Bool
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.phaseAnimator([false, true]) { c, phase in
+                c.offset(y: phase ? -5 : 5)
+            } animation: { _ in .easeInOut(duration: 0.8) }
+        }
     }
 }
 

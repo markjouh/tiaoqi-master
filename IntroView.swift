@@ -2,6 +2,7 @@ import SwiftUI
 
 struct IntroView: View {
     @Binding var showIntro: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var page = 0
     @State private var textVisible = false
@@ -80,23 +81,23 @@ struct IntroView: View {
                 )
                 .stroke(.white.opacity(0.2 + boardGlow * 0.05), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
 
-                // Player piece outlines
+                // Bottom piece outlines (dark/player side)
                 TracedCirclesShape(
                     indices: Board.corners[3],
                     spacing: spacing, center: center,
                     circleRadius: pieceSize / 2,
                     progress: pieceTraceProgress
                 )
-                .stroke(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
 
-                // CPU piece outlines
+                // Top piece outlines (light/CPU side)
                 TracedCirclesShape(
                     indices: Board.corners[0],
                     spacing: spacing, center: center,
                     circleRadius: pieceSize / 2,
                     progress: pieceTraceProgress
                 )
-                .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                .stroke(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
 
                 // Piece fills (ripple from center)
                 RippleFillShape(
@@ -105,7 +106,7 @@ struct IntroView: View {
                     fullRadius: pieceSize / 2,
                     progress: pieceFillProgress
                 )
-                .fill(.white.opacity(0.85 + boardGlow * 0.15))
+                .fill(.white.opacity(0.4 + boardGlow * 0.2))
 
                 RippleFillShape(
                     indices: Board.corners[0],
@@ -113,7 +114,7 @@ struct IntroView: View {
                     fullRadius: pieceSize / 2,
                     progress: pieceFillProgress
                 )
-                .fill(.white.opacity(0.4 + boardGlow * 0.2))
+                .fill(.white.opacity(0.85 + boardGlow * 0.15))
 
                 // Warp ripples on "Let's play"
                 if warpActive {
@@ -158,33 +159,49 @@ struct IntroView: View {
                 }
                 switch nextPage {
                 case 1:
-                    withAnimation(.easeInOut(duration: 2.0)) {
+                    if reduceMotion {
                         outlineProgress = 1
+                    } else {
+                        withAnimation(.easeInOut(duration: 2.0)) {
+                            outlineProgress = 1
+                        }
+                        SoundEngine.shared.play(.introOutline)
                     }
-                    SoundEngine.shared.play(.introOutline)
                 case 2:
-                    withAnimation(.easeInOut(duration: 2.0)) {
+                    if reduceMotion {
                         pieceTraceProgress = 1
+                    } else {
+                        withAnimation(.easeInOut(duration: 2.0)) {
+                            pieceTraceProgress = 1
+                        }
+                        SoundEngine.shared.play(.introTrace)
                     }
-                    SoundEngine.shared.play(.introTrace)
                 case 3:
-                    withAnimation(.easeInOut(duration: 2.5)) {
+                    if reduceMotion {
                         holeTraceProgress = 1
+                    } else {
+                        withAnimation(.easeInOut(duration: 2.5)) {
+                            holeTraceProgress = 1
+                        }
+                        SoundEngine.shared.play(.introTrace)
                     }
-                    SoundEngine.shared.play(.introTrace)
                 case 4:
-                    withAnimation(.linear(duration: 0.5)) {
+                    if reduceMotion {
                         pieceFillProgress = 1
+                    } else {
+                        withAnimation(.linear(duration: 0.5)) {
+                            pieceFillProgress = 1
+                        }
+                        SoundEngine.shared.play(.introFill)
                     }
-                    SoundEngine.shared.play(.introFill)
                 case 5:
-                    withAnimation(.easeIn(duration: 1.0)) {
-                        boardGlow = 1
+                    boardGlow = 1
+                    if !reduceMotion {
+                        withAnimation(.easeIn(duration: 0.5)) {
+                            warpActive = true
+                        }
+                        SoundEngine.shared.play(.introWarp)
                     }
-                    withAnimation(.easeIn(duration: 0.5)) {
-                        warpActive = true
-                    }
-                    SoundEngine.shared.play(.introWarp)
                 default:
                     break
                 }
@@ -200,14 +217,14 @@ struct IntroView: View {
         }
     }
 
-    static func styled(_ text: String, highlight: String?, isLast: Bool) -> AttributedString {
+    static func styled(_ text: String, highlight: String?, isLast: Bool, size: CGFloat = 20) -> AttributedString {
         var result = AttributedString(text)
         if isLast {
             result.foregroundColor = .white
         }
         if let highlight, let range = result.range(of: highlight) {
             result[range].foregroundColor = .white
-            result[range].font = .system(size: 20, weight: .semibold, design: .serif)
+            result[range].font = .system(size: size, weight: .semibold, design: .serif)
         }
         return result
     }
@@ -351,6 +368,9 @@ private struct IntroTextLayer: View {
     let page: Int
     let textVisible: Bool
     let pageCount: Int
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 20
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 36
+    @ScaledMetric(relativeTo: .caption2) private var captionSize: CGFloat = 13
 
     var body: some View {
         VStack {
@@ -360,10 +380,10 @@ private struct IntroTextLayer: View {
                 let entry = IntroView.pages[page]
                 let isLast = page == pageCount - 1
 
-                Text(IntroView.styled(entry.text, highlight: entry.highlight, isLast: isLast))
+                Text(IntroView.styled(entry.text, highlight: entry.highlight, isLast: isLast, size: bodySize))
                     .font(isLast
-                          ? .system(size: 36, weight: .medium, design: .serif)
-                          : .system(size: 20, weight: .regular, design: .serif))
+                          ? .system(size: titleSize, weight: .medium, design: .serif)
+                          : .system(size: bodySize, weight: .regular, design: .serif))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.85))
                     .lineSpacing(6)
@@ -376,7 +396,7 @@ private struct IntroTextLayer: View {
 
             if page < pageCount - 1 {
                 Text("tap to continue")
-                    .font(.system(size: 13, weight: .regular, design: .serif))
+                    .font(.system(size: captionSize, weight: .regular, design: .serif))
                     .foregroundStyle(.white.opacity(textVisible ? 0.3 : 0))
                     .padding(.bottom, 40)
             }

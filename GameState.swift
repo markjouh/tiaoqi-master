@@ -580,6 +580,7 @@ class GameState: ObservableObject {
         if model.hasWon(player: 0) {
             SoundEngine.shared.play(.win)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+            UIAccessibility.post(notification: .announcement, argument: "You win!")
             withAnimation(.easeIn(duration: 0.5)) { winner = 0 }
             return
         }
@@ -595,6 +596,7 @@ class GameState: ObservableObject {
         withAnimation(.easeIn(duration: 0.2)) {
             cpuComment = text
         }
+        UIAccessibility.post(notification: .announcement, argument: text)
         Task {
             try? await Task.sleep(for: .seconds(duration))
             if commentGen == gen {
@@ -611,6 +613,7 @@ class GameState: ObservableObject {
         withAnimation(.easeIn(duration: 0.2)) {
             cpuComment = text
         }
+        UIAccessibility.post(notification: .announcement, argument: text)
         Task {
             try? await Task.sleep(for: .seconds(4.0))
             if commentGen == gen {
