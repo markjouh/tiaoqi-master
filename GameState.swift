@@ -15,6 +15,23 @@ struct HopOverlay: Equatable {
     let labels: [Label]
 }
 
+struct HopOverlayEntry: Identifiable, Equatable {
+    let id = UUID()
+    let overlay: HopOverlay
+    var visible: Bool = false
+
+    static func == (lhs: HopOverlayEntry, rhs: HopOverlayEntry) -> Bool {
+        lhs.id == rhs.id && lhs.overlay == rhs.overlay && lhs.visible == rhs.visible
+    }
+}
+
+struct CrossfadePiece: Identifiable {
+    let id = UUID()
+    let index: Int
+    let isPlayer: Bool
+    let isFadeIn: Bool  // true = appearing (0→1), false = disappearing (1→0)
+}
+
 enum TutorialStep: Int {
     case selectFirst    // highlight 111, wait for tap
     case moveFirst      // 111 selected, restrict to {102}
@@ -49,11 +66,15 @@ class GameState: ObservableObject {
     @Published var tutorialHighlight: Int? = nil
     @Published var tutorialArrowTarget: Int? = nil
     @Published var tutorialArrowVisible = false
-    @Published var hopOverlay: HopOverlay?
-    @Published var hopOverlayVisible = false
-    @Published var hopOverlayOld: HopOverlay?
-    @Published var hopOverlayOldVisible = false
-    @Published var hintPiece: Int?
+    @Published var hopOverlays: [HopOverlayEntry] = []
+    @Published var missedMovePath: [Int]?
+    @Published var missedMoveGhost: Int?
+    @Published var missedMoveHops: [HopOverlayEntry] = []
+    @Published var missedMoveOldPieces: [Int]?
+    @Published var missedMoveOverlayVisible = true
+    @Published var crossfadePieces: [CrossfadePiece] = []
+    @Published var crossfadeProgress: Double = 1.0
+    @Published var overlayDimming: Double = 0
 
     private var prePlayerGame = Game()
     private var playerMoveOrigin: Int?
@@ -181,16 +202,19 @@ class GameState: ObservableObject {
         tutorialArrowVisible = false
         hasShownLongHopTutorial = false
         hasShownIndicatorTip = false
-        hopOverlay = nil
-        hopOverlayVisible = false
-        hopOverlayOld = nil
-        hopOverlayOldVisible = false
+        hopOverlays = []
         cpuTurnCount = 0
         playerMaxChain = 1
         playerRankHistory = []
         movesSinceLongHop = 0
-        hintPiece = nil
-        hintInputFrozen = false
+        missedMovePath = nil
+        missedMoveGhost = nil
+        missedMoveHops = []
+        missedMoveOldPieces = nil
+        missedMoveOverlayVisible = true
+        crossfadePieces = []
+        crossfadeProgress = 1.0
+        overlayDimming = 0
         turnIdleTask?.cancel()
         turnIdleTask = nil
         invalidTapCount = 0
@@ -213,14 +237,10 @@ class GameState: ObservableObject {
     }
 
     func tap(_ index: Int) {
-        guard !hintInputFrozen else { return }
+        // Block input during missed move overlay
+        if missedMoveOldPieces != nil { return }
         cancelChainIdleTimer()
         cancelTurnIdleTimer()
-        if hintPiece != nil {
-            hintGen += 1
-            hintInputFrozen = false
-            withAnimation(.easeOut(duration: 0.3)) { hintPiece = nil }
-        }
         guard winner == nil, tapAnimIndex == nil else { return }
         guard model.currentPlayer == 0 else {
             if model.pieces[index] >= 0 {
@@ -454,65 +474,41 @@ class GameState: ObservableObject {
         return nil
     }
 
-    private var hopOverlayTask: Task<Void, Never>?
-    private var hopOverlayGen = 0
-
-    /// Show numbered gap overlay for a hop. Blinks on tutorial, fades otherwise.
+    /// Show numbered gap overlay for a hop. Each entry fades out independently.
     private func showHopNumbers(from src: Int, to dst: Int, blink: Bool = false) {
         guard let overlay = buildHopOverlay(from: src, to: dst) else { return }
-        hopOverlayTask?.cancel()
-        hopOverlayGen += 1
-        let gen = hopOverlayGen
+        let entry = HopOverlayEntry(overlay: overlay, visible: false)
+        hopOverlays.append(entry)
+        let entryId = entry.id
 
-        // Crossfade: move current to old layer
-        if hopOverlay != nil {
-            hopOverlayOld = hopOverlay
-            hopOverlayOldVisible = true
-            withAnimation(.easeOut(duration: 0.3)) { hopOverlayOldVisible = false }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(350))
-                hopOverlayOld = nil
+        withAnimation(.easeIn(duration: 0.2)) {
+            if let idx = hopOverlays.firstIndex(where: { $0.id == entryId }) {
+                hopOverlays[idx].visible = true
             }
         }
 
-        hopOverlay = overlay
-        hopOverlayVisible = false
-        withAnimation(.easeIn(duration: 0.2)) { hopOverlayVisible = true }
-        hopOverlayTask = Task { @MainActor in
+        Task { @MainActor in
             if blink {
                 for _ in 0..<3 {
                     try? await Task.sleep(for: .milliseconds(400))
-                    guard !Task.isCancelled, hopOverlayGen == gen else { return }
-                    withAnimation(.easeOut(duration: 0.15)) { hopOverlayVisible = false }
+                    guard let idx = hopOverlays.firstIndex(where: { $0.id == entryId }) else { return }
+                    withAnimation(.easeOut(duration: 0.15)) { hopOverlays[idx].visible = false }
                     try? await Task.sleep(for: .milliseconds(200))
-                    guard !Task.isCancelled, hopOverlayGen == gen else { return }
-                    withAnimation(.easeIn(duration: 0.15)) { hopOverlayVisible = true }
+                    guard let idx = hopOverlays.firstIndex(where: { $0.id == entryId }) else { return }
+                    withAnimation(.easeIn(duration: 0.15)) { hopOverlays[idx].visible = true }
                 }
-                try? await Task.sleep(for: .seconds(2.0))
+                try? await Task.sleep(for: .milliseconds(1500))
             } else {
-                try? await Task.sleep(for: .seconds(2.0))
+                // Match arc lifespan: 1500ms visible
+                try? await Task.sleep(for: .milliseconds(1500))
             }
-            guard !Task.isCancelled, hopOverlayGen == gen else { return }
-            withAnimation(.easeOut(duration: 0.3)) { hopOverlayVisible = false }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard hopOverlayGen == gen else { return }
-            hopOverlay = nil
+            guard let idx = hopOverlays.firstIndex(where: { $0.id == entryId }) else { return }
+            withAnimation(.easeIn(duration: 0.4)) { hopOverlays[idx].visible = false }
+            try? await Task.sleep(for: .milliseconds(450))
+            hopOverlays.removeAll { $0.id == entryId }
         }
     }
 
-    private func dismissHopNumbers() {
-        hopOverlayTask?.cancel()
-        hopOverlayTask = nil
-        hopOverlayGen += 1
-        let gen = hopOverlayGen
-        guard hopOverlay != nil else { return }
-        withAnimation(.easeOut(duration: 0.3)) { hopOverlayVisible = false }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            guard hopOverlayGen == gen else { return }
-            hopOverlay = nil
-        }
-    }
 
     private func startChainIdleTimer(delay: Int = 10) {
         chainIdleTask?.cancel()
@@ -675,24 +671,90 @@ class GameState: ObservableObject {
         turnIdleTask = nil
     }
 
-    // MARK: - Long Hop Hint
+    // MARK: - Missed Move Overlay
 
-    private var hintGen = 0
-    private var hintInputFrozen = false
+    /// Cross-fade piece diffs from current board into the old board, then set up overlay state.
+    private func beginBoardCrossfadeIn(to oldPieces: [Int], path: [Int]) {
+        let currentPieces = model.pieces
+        var fades: [CrossfadePiece] = []
+        let ghostOrigin = path.first
 
-    private func showLongHopHint(piece: Int) {
-        hintGen += 1
-        let gen = hintGen
-        hintInputFrozen = true
-        withAnimation(.easeIn(duration: 0.4)) { hintPiece = piece }
-        showComment(Commentary.longHopHint(), duration: 4.5)
-        Task {
-            try? await Task.sleep(for: .seconds(2.0))
-            guard hintGen == gen else { return }
-            hintInputFrozen = false
-            try? await Task.sleep(for: .seconds(2.5))
-            guard hintGen == gen else { return }
-            withAnimation(.easeOut(duration: 0.5)) { hintPiece = nil }
+        for i in 0..<Board.count {
+            // Ghost origin will be hidden by isGhostOrigin, so treat it as not visible in old
+            let oldVisible = (i != ghostOrigin) && oldPieces[i] >= 0
+            let curVisible = currentPieces[i] >= 0
+            if curVisible && !oldVisible {
+                fades.append(CrossfadePiece(index: i, isPlayer: currentPieces[i] == 0, isFadeIn: false))
+            } else if !curVisible && oldVisible {
+                fades.append(CrossfadePiece(index: i, isPlayer: oldPieces[i] == 0, isFadeIn: true))
+            }
+        }
+
+        crossfadePieces = fades
+        crossfadeProgress = 0
+
+        // Snap to old board (phantoms handle the visual transition)
+        missedMoveOldPieces = oldPieces
+        missedMovePath = path
+        missedMoveGhost = path[0]
+
+        withAnimation(.easeInOut(duration: 0.6)) {
+            crossfadeProgress = 1
+            overlayDimming = 1
+        }
+    }
+
+    /// Cross-fade piece diffs from old board (+ ghost) back to current board, and dismiss overlay.
+    private func beginBoardCrossfade() {
+        guard let oldPieces = missedMoveOldPieces else { return }
+        let newPieces = model.pieces
+        let ghostFinal = missedMoveGhost
+        let ghostOrigin = missedMovePath?.first
+        var fades: [CrossfadePiece] = []
+
+        for i in 0..<Board.count {
+            // Ghost origin was hidden by isGhostOrigin; ghost dest had a piece on top
+            let isOrigin = (i == ghostOrigin)
+            let isGhostDest = (i == ghostFinal)
+            let oldVisible = (isGhostDest || (!isOrigin && oldPieces[i] >= 0))
+            let oldIsPlayer = isGhostDest ? true : (oldPieces[i] == 0)
+            let newVisible = newPieces[i] >= 0
+            let newIsPlayer = newPieces[i] == 0
+
+            if oldVisible && !newVisible {
+                fades.append(CrossfadePiece(index: i, isPlayer: oldIsPlayer, isFadeIn: false))
+            } else if !oldVisible && newVisible {
+                fades.append(CrossfadePiece(index: i, isPlayer: newIsPlayer, isFadeIn: true))
+            }
+        }
+
+        // Set up cross-fade state before snapping data
+        crossfadePieces = fades
+        crossfadeProgress = 0
+
+        // Snap all missed-move data (no animation — phantoms handle the visual)
+        missedMovePath = nil
+        missedMoveGhost = nil
+        missedMoveHops = []
+        missedMoveOverlayVisible = true
+        missedMoveOldPieces = nil
+
+        // Animate: fade-out phantoms 1→0, fade-in phantoms 0→1, vignette fades
+        withAnimation(.easeOut(duration: 0.5)) {
+            crossfadeProgress = 1
+            overlayDimming = 0
+        }
+    }
+
+    /// Add a hop overlay entry for the missed move animation. Persists until the overlay clears.
+    private func addMissedMoveHop(_ overlay: HopOverlay) {
+        let entry = HopOverlayEntry(overlay: overlay, visible: false)
+        missedMoveHops.append(entry)
+        let entryId = entry.id
+        withAnimation(.easeIn(duration: 0.2)) {
+            if let idx = missedMoveHops.firstIndex(where: { $0.id == entryId }) {
+                missedMoveHops[idx].visible = true
+            }
         }
     }
 
@@ -821,11 +883,11 @@ class GameState: ObservableObject {
 
             // Analyze player's last move
             if tutorialStep == nil, let from = pFrom, let to = pTo, let rankTask = rankedMovesTask {
-                let ranked = await rankTask.value
+                let playerRanked = await rankTask.value
                 guard gameGen == gen else { return }
                 rankedMovesTask = nil
-                let rank = ranked.firstIndex(where: { $0.from == from && $0.to == to }) ?? ranked.count
-                let totalMoves = ranked.count
+                let rank = playerRanked.firstIndex(where: { $0.from == from && $0.to == to }) ?? playerRanked.count
+                let totalMoves = playerRanked.count
                 playerRankHistory.append(rank)
                 if playerRankHistory.count > 5 { playerRankHistory.removeFirst() }
                 let hopDist = playerLongHopDist
@@ -839,6 +901,70 @@ class GameState: ObservableObject {
                     preGame: prePlayerGame, postGame: snapshot
                 ) {
                     showReaction(comment)
+                }
+
+                // "Did you see this?" — show the better move when player's was poor
+                let pct = totalMoves > 0 ? Double(rank) / Double(totalMoves) : 0.5
+                // More frequent when playing poorly: >0.8 = always, >0.6 = 50%, >0.5 = 25%
+                let showChance = pct > 0.8 ? 1.0 : pct > 0.6 ? 0.5 : pct > 0.5 ? 0.25 : 0.0
+                if showChance > 0, Double.random(in: 0...1) < showChance,
+                   cpuTurnCount >= 4 {
+                    // Pick the strongest good move that's simple enough to follow
+                    let maxHops = 3
+                    let cutoff = max(1, totalMoves / 4)
+                    // Already sorted by score — first match is strongest
+                    let picked = Array(playerRanked.prefix(cutoff))
+                        .filter { $0.from != from || $0.to != to }
+                        .first { prePlayerGame.hopPath(from: $0.from, to: $0.to).count - 1 <= maxHops }
+                    if let move = picked {
+                        let path = prePlayerGame.hopPath(from: move.from, to: move.to)
+                        let hops = path.count - 1
+                        let baseDuration = 3.0
+                        let perHop = 0.8
+                        let totalDuration = baseDuration + Double(hops) * perHop
+
+                        showComment(Commentary.missedMove(), duration: totalDuration + 4.5)
+
+                        // Pause before showing — let the player's move breathe
+                        try? await Task.sleep(for: .seconds(1.0))
+                        guard gameGen == gen else { return }
+
+                        beginBoardCrossfadeIn(to: prePlayerGame.pieces, path: path)
+                        // Wait for cross-fade + breathing room
+                        try? await Task.sleep(for: .milliseconds(650))
+                        crossfadePieces = []
+                        try? await Task.sleep(for: .milliseconds(900))
+                        guard gameGen == gen else { return }
+                        for step in 1..<path.count {
+                            // Show hop gap numbers for long hops
+                            let hopOverlay = buildHopOverlay(from: path[step - 1], to: path[step])
+                            if let overlay = hopOverlay {
+                                addMissedMoveHop(overlay)
+                            }
+                            withAnimation(.easeInOut(duration: 0.4)) {
+                                missedMoveGhost = path[step]
+                            }
+                            try? await Task.sleep(for: .milliseconds(700))
+                            guard gameGen == gen else { return }
+                        }
+
+                        // Hold at destination
+                        let holdTime = max(1.5, totalDuration - Double(hops) * 0.7 - 0.6)
+                        try? await Task.sleep(for: .seconds(holdTime))
+                        guard gameGen == gen else { return }
+                        // Phase 1: Fade out arrows, hop numbers, and comment (pieces stay frozen)
+                        commentGen += 1
+                        withAnimation(.easeOut(duration: 0.5)) {
+                            missedMoveOverlayVisible = false
+                            cpuComment = nil
+                        }
+                        try? await Task.sleep(for: .milliseconds(800))
+                        guard gameGen == gen else { return }
+                        // Phase 2: Cross-fade piece diffs to current board
+                        beginBoardCrossfade()
+                        try? await Task.sleep(for: .milliseconds(550))
+                        crossfadePieces = []
+                    }
                 }
             } else {
                 playerLongHopDist = 0
@@ -894,9 +1020,6 @@ class GameState: ObservableObject {
             for i in 0..<path.count - 1 {
                 let src = path[i]
                 let dst = path[i + 1]
-
-                // Fade previous overlay
-                dismissHopNumbers()
 
                 model.pieces[src] = -1
                 cpuAnimIndex = src
@@ -970,15 +1093,6 @@ class GameState: ObservableObject {
             if tutorialStep == nil && hasShownLongHopTutorial && !hasShownIndicatorTip {
                 hasShownIndicatorTip = true
                 showComment("When you tap a piece, dots are steps and rings are hops. Only hops can be chained.", duration: 7)
-            }
-
-            // Gentle long-hop reminder if player hasn't used one in a while
-            if tutorialStep == nil && hasShownLongHopTutorial
-                && movesSinceLongHop >= 7 {
-                if let hop = findLongHop() {
-                    movesSinceLongHop = 4
-                    showLongHopHint(piece: hop.piece)
-                }
             }
 
             // Precompute player move rankings while they think

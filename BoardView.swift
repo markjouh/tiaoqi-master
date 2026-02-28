@@ -46,9 +46,9 @@ struct BoardView: View {
                 ZStack {
                     WoodSurface()
 
+                    // Layer 1: Holes and move indicators
                     ForEach(0..<Board.count, id: \.self) { index in
                         let point = Board.screenPoint(for: index, spacing: spacing)
-                        let isDragged = dragIndex == index
                         let elemPos = CGPoint(x: center.x + point.x, y: center.y + point.y)
 
                         // Hole
@@ -79,10 +79,48 @@ struct BoardView: View {
                                     .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                             }
                         }
+                    }
 
-                        // Piece — skip if being dragged
-                        if game.pieces[index] >= 0 && !isDragged {
-                            let isPlayer = game.pieces[index] == 0
+                    // Layer 2: Hop gap numbers — always below pieces and arrows
+                    ForEach(game.hopOverlays) { entry in
+                        ForEach(0..<entry.overlay.labels.count, id: \.self) { i in
+                            let label = entry.overlay.labels[i]
+                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
+                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                            Text("\(label.number)")
+                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(highContrast ? 1.0 : 0.8))
+                                .shadow(color: .black.opacity(0.5), radius: 2)
+                                .position(pos)
+                                .opacity(entry.visible ? 1 : 0)
+                        }
+                    }
+
+                    // Missed move hop gap numbers — also below pieces, fade with arrows in phase 1
+                    ForEach(game.missedMoveHops) { entry in
+                        ForEach(0..<entry.overlay.labels.count, id: \.self) { i in
+                            let label = entry.overlay.labels[i]
+                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
+                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
+                            Text("\(label.number)")
+                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .shadow(color: .black.opacity(0.5), radius: 2)
+                                .position(pos)
+                                .opacity(entry.visible && game.missedMoveOverlayVisible ? 1 : 0)
+                        }
+                    }
+
+                    // Layer 3: Pieces
+                    ForEach(0..<Board.count, id: \.self) { index in
+                        let point = Board.screenPoint(for: index, spacing: spacing)
+                        let isDragged = dragIndex == index
+                        let elemPos = CGPoint(x: center.x + point.x, y: center.y + point.y)
+                        let displayPieces = game.missedMoveOldPieces ?? game.pieces
+                        let isGhostOrigin = game.missedMoveOldPieces != nil && (game.missedMovePath.map { $0.first == index } ?? false)
+                        let isCrossfading = game.crossfadePieces.contains(where: { $0.index == index })
+                        if displayPieces[index] >= 0 && !isDragged && !isGhostOrigin && !isCrossfading {
+                            let isPlayer = displayPieces[index] == 0
                             PieceView(isPlayer: isPlayer, size: pieceSize)
                                 .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
                                 .scaleEffect(game.settlingPiece == index ? 1.08 : 1.0)
@@ -95,30 +133,6 @@ struct BoardView: View {
                 .frame(width: frameW, height: frameH)
                 .drawingGroup()
                 .overlay {
-                    // Hint glow
-                    if let hi = game.hintPiece {
-                        let pt = Board.screenPoint(for: hi, spacing: spacing)
-                        let glowOpacity = highContrast ? 0.45 : 0.25
-                        if reduceMotion {
-                            Circle()
-                                .fill(Color.white.opacity(glowOpacity))
-                                .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
-                                .blur(radius: 6)
-                                .position(x: center.x + pt.x, y: center.y + pt.y)
-                                .transition(.opacity)
-                        } else {
-                            Circle()
-                                .fill(Color.white.opacity(glowOpacity))
-                                .frame(width: pieceSize * 1.5, height: pieceSize * 1.5)
-                                .blur(radius: 6)
-                                .phaseAnimator([false, true]) { content, phase in
-                                    content.opacity(phase ? 1.0 : 0.5)
-                                } animation: { _ in .easeInOut(duration: 1.2) }
-                                .position(x: center.x + pt.x, y: center.y + pt.y)
-                                .transition(.opacity)
-                        }
-                    }
-
                     // Dragged piece — animated lift
                     if let di = dragIndex, game.pieces[di] >= 0 {
                         let isPlayerPiece = game.pieces[di] == 0
@@ -163,36 +177,6 @@ struct BoardView: View {
                         .stroke(Color.white.opacity(highContrast ? 0.9 : 0.7), style: StrokeStyle(lineWidth: boldText ? 3.5 : 2.5, lineCap: .round, lineJoin: .round))
                         .shadow(color: .black.opacity(0.3), radius: 2)
                         .transition(.opacity)
-                    }
-
-                    // Long hop numbered gap overlay (old — fading out)
-                    if let old = game.hopOverlayOld {
-                        ForEach(0..<old.labels.count, id: \.self) { i in
-                            let label = old.labels[i]
-                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
-                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
-                            Text("\(label.number)")
-                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(highContrast ? 1.0 : 0.8))
-                                .shadow(color: .black.opacity(0.5), radius: 2)
-                                .position(pos)
-                                .opacity(game.hopOverlayOldVisible ? 1 : 0)
-                        }
-                    }
-
-                    // Long hop numbered gap overlay (current)
-                    if let overlay = game.hopOverlay {
-                        ForEach(0..<overlay.labels.count, id: \.self) { i in
-                            let label = overlay.labels[i]
-                            let pt = Board.screenPoint(for: label.cell, spacing: spacing)
-                            let pos = CGPoint(x: center.x + pt.x, y: center.y + pt.y)
-                            Text("\(label.number)")
-                                .font(.system(size: holeSize * 0.45, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(highContrast ? 1.0 : 0.8))
-                                .shadow(color: .black.opacity(0.5), radius: 2)
-                                .position(pos)
-                                .opacity(game.hopOverlayVisible ? 1 : 0)
-                        }
                     }
 
                     // Hover preview arrow (jumps only)
@@ -264,7 +248,10 @@ struct BoardView: View {
                                     let dy = loc.y - (center.y + pt.y)
                                     if dx * dx + dy * dy < r * r {
                                         if game.pieces[i] == 0 && game.currentPlayer == 0 {
-                                            if game.isHopping && game.selectedPiece != i { break }
+                                            if game.isHopping && game.selectedPiece != i {
+                                                deferredDrag = -1  // block re-trigger
+                                                break
+                                            }
                                             if game.isHopping && game.selectedPiece == i && (game.tutorialStep != .hopSecond || game.validMoves.isEmpty) {
                                                 // Defer drag — hold to end turn, or drag to continue
                                                 deferredDrag = i
@@ -293,7 +280,10 @@ struct BoardView: View {
                                             } else {
                                                 if game.selectedPiece != i {
                                                     game.tap(i)
-                                                    guard game.selectedPiece == i else { break }
+                                                    guard game.selectedPiece == i else {
+                                                        deferredDrag = -1  // block re-trigger
+                                                        break
+                                                    }
                                                 }
                                                 dragIndex = i
                                                 SoundEngine.shared.play(.pickup)
@@ -309,7 +299,7 @@ struct BoardView: View {
                             }
 
                             // Deferred drag: promote to real drag once finger moves
-                            if let di = deferredDrag, dragIndex == nil {
+                            if let di = deferredDrag, di >= 0, dragIndex == nil {
                                 let dist = value.translation.width * value.translation.width
                                     + value.translation.height * value.translation.height
                                 if dist > 36 { // ~6pt
@@ -380,7 +370,7 @@ struct BoardView: View {
                                 } else {
                                     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                                 }
-                            } else {
+                            } else if deferredDrag == nil {
                                 let loc = value.startLocation
                                 let r = holeSize / 2
                                 for i in 0..<Board.count {
@@ -468,6 +458,55 @@ struct BoardView: View {
                     endRadius: max(geometry.size.width, geometry.size.height) * 0.75
                 )
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+                // Stronger vignette during missed move overlay
+                RadialGradient(
+                    colors: [.clear, .black.opacity(0.4)],
+                    center: .center,
+                    startRadius: min(geometry.size.width, geometry.size.height) * 0.25,
+                    endRadius: max(geometry.size.width, geometry.size.height) * 0.55
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .opacity(game.overlayDimming)
+
+                // Missed move ghost piece — visible during animation, snaps away at phase 2
+                if game.missedMoveOldPieces != nil, let ghost = game.missedMoveGhost {
+                    let boardCenter = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                    let ghostPt = Board.screenPoint(for: ghost, spacing: spacing)
+                    PieceView(isPlayer: true, size: pieceSize)
+                        .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                        .position(x: boardCenter.x + ghostPt.x, y: boardCenter.y + ghostPt.y)
+                        .allowsHitTesting(false)
+                }
+
+                // Cross-fade phantom pieces — smooth transition from old board to current
+                ForEach(game.crossfadePieces) { cp in
+                    let pt = Board.screenPoint(for: cp.index, spacing: spacing)
+                    let boardCenter = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                    PieceView(isPlayer: cp.isPlayer, size: pieceSize)
+                        .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                        .position(x: boardCenter.x + pt.x, y: boardCenter.y + pt.y)
+                        .opacity(cp.isFadeIn ? game.crossfadeProgress : 1.0 - game.crossfadeProgress)
+                        .allowsHitTesting(false)
+                }
+
+                // Missed move arrows — fade in phase 1
+                ZStack {
+                    if let path = game.missedMovePath, path.count >= 2 {
+                        let boardCenter = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                        ForEach(0..<path.count - 1, id: \.self) { i in
+                            let fromPt = Board.screenPoint(for: path[i], spacing: spacing)
+                            let toPt = Board.screenPoint(for: path[i + 1], spacing: spacing)
+                            let pFrom = CGPoint(x: boardCenter.x + fromPt.x, y: boardCenter.y + fromPt.y)
+                            let pTo = CGPoint(x: boardCenter.x + toPt.x, y: boardCenter.y + toPt.y)
+                            MoveArrow(from: pFrom, to: pTo)
+                                .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        }
+                    }
+                }
+                .opacity(game.missedMoveOverlayVisible ? 1 : 0)
                 .allowsHitTesting(false)
 
                 // CPU commentary — frosted pill

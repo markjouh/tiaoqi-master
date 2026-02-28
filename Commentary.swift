@@ -114,16 +114,18 @@ enum Commentary {
             "You landed right in my way. On purpose, I bet.")
     }
 
-    // MARK: - Bad
+    // MARK: - Teaching
 
-    static func longHopHint() -> String {
+    static func missedMove() -> String {
         pick(
-            "Have you tried hopping over a bigger gap?",
-            "There might be a longer hop hiding on the board.",
-            "Small steps work, but look for the big jumps too.",
-            "One of your pieces might be able to leap further than you think.",
-            "Look around. There's a hop worth finding.")
+            "Did you see this?",
+            "There was another way.",
+            "Here — look at this one.",
+            "You might've missed this.",
+            "Next time, try something like this.")
     }
+
+    // MARK: - Bad
 
     static func notMovingForward(wentBackward: Bool) -> String {
         if wentBackward {
