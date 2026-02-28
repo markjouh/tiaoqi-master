@@ -369,7 +369,7 @@ class GameState: ObservableObject {
     }
 
     private func afterTapMove(from: Int, to index: Int, isAdjacent: Bool) {
-        SoundEngine.shared.play(.place)
+        SoundEngine.shared.play(isAdjacent ? .step : .hop)
         settlingPiece = index
         settleGen += 1
         Task {
@@ -930,6 +930,7 @@ class GameState: ObservableObject {
             if model.hasWon(player: 1) {
                 SoundEngine.shared.play(.lose)
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                UIAccessibility.post(notification: .announcement, argument: "Opponent wins.")
                 withAnimation(.easeIn(duration: 0.5)) { winner = 1 }
                 return
             }

@@ -25,7 +25,7 @@ final class SoundEngine {
     }
 
     enum Sound {
-        case pickup, place, hopTick, invalid, cpuDone, win, lose, turnEnd
+        case pickup, step, hop, hopTick, invalid, cpuDone, win, lose, turnEnd
         case introOutline, introTrace, introFill, introWarp, introTap
     }
 
@@ -49,10 +49,12 @@ final class SoundEngine {
         switch sound {
         case .pickup:
             return knock(hz: vary(440), duration: vary(0.06), volume: 0.3)
-        case .place:
-            return knock(hz: vary(220), duration: vary(0.09), volume: 0.5)
+        case .step:
+            return knock(hz: vary(380), duration: vary(0.04), volume: 0.4)
+        case .hop:
+            return arcTone(hz: vary(280), duration: vary(0.10), volume: 0.4)
         case .hopTick:
-            return knock(hz: vary(260), duration: vary(0.06), volume: 0.35)
+            return arcTone(hz: vary(260), duration: vary(0.08), volume: 0.3)
         case .invalid:
             return doubleTone(hz1: 400, hz2: 300, duration: 0.06, gap: 0.03, volume: 0.35)
         case .cpuDone:
@@ -191,6 +193,27 @@ final class SoundEngine {
                 let env = envelope(t, attack: 0.008, release: 0.5)
                 data[n * noteFrames + i] = sample(.sine, phase: phase) * env * volume
             }
+        }
+        return buffer
+    }
+
+    /// Arcing tone — pitch rises then falls, like a piece hopping through the air.
+    private func arcTone(hz: Double, duration: Double, volume: Float) -> AVAudioPCMBuffer {
+        let count = Int(sampleRate * duration)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+        buffer.frameLength = AVAudioFrameCount(count)
+        let data = buffer.floatChannelData![0]
+        var phase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / Double(count)
+            // Parabolic pitch arc: rises to 1.3x at midpoint, returns to 1x
+            let arc = 1.0 + 0.3 * sin(t * .pi)
+            let freq = hz * arc
+            phase += freq / sampleRate
+            let env = Float(pow(1.0 - t, 2.5))
+            let tone = sample(.sine, phase: phase)
+            let noise = Float.random(in: -1...1) * Float(pow(1.0 - t, 8.0)) * 0.1
+            data[i] = (tone + noise) * env * volume
         }
         return buffer
     }
