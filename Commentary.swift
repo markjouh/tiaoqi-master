@@ -7,141 +7,137 @@ enum Commentary {
     static func gettingBetter(turnNumber: Int) -> String {
         if turnNumber >= 15 {
             return pick(
-                "Took you \(turnNumber) turns to warm up, but okay, I see you now.",
-                "Where was this player \(turnNumber) turns ago?",
-                "So you were just sandbagging the first \(turnNumber - 5) turns?",
-                "Late bloomer. \(turnNumber) turns in and now you're dangerous.")
+                "Okay, now I'm paying attention.",
+                "You warmed up slow, but you're here now.",
+                "There it is. I knew you had it in you.",
+                "Something just clicked, didn't it?")
         }
         return pick(
-            "Wait, that was actually smart.",
-            "Okay, you're learning faster than I expected.",
-            "Your early moves had me worried. Not anymore.",
-            "You just leveled up. I felt that one.",
-            "Starting to see the board, huh?")
+            "You're starting to see the board.",
+            "That was a real move. Not a guess — a move.",
+            "You're picking this up fast.",
+            "I felt that one. Keep going.")
     }
 
     static func longChain(hopCount: Int, forwardProgress: Int) -> String {
         if hopCount >= 5 {
             if forwardProgress >= 4 {
                 return pick(
-                    "\(hopCount) hops, \(forwardProgress) rows deep. I need a moment.",
-                    "A \(hopCount)-hop chain that gained \(forwardProgress) rows. I'm in trouble.",
-                    "\(hopCount) hops straight into my territory. Wow.",
-                    "You just covered \(forwardProgress) rows in one turn. Teach me.")
+                    "That chain just crossed half the board.",
+                    "I don't even think I could've found that path.",
+                    "You flew. That's the only word for it.",
+                    "I need a moment after that one.")
             }
             return pick(
-                "\(hopCount) hops? Were you saving that?",
-                "I watched you hop \(hopCount) times and I still don't know how.",
-                "That \(hopCount)-hop chain was beautiful. Reluctantly impressed.",
-                "Okay, \(hopCount) hops. You've been thinking ahead.")
+                "That was a long chain. You planned that, didn't you?",
+                "Beautiful chain. I'm reluctantly impressed.",
+                "You've been thinking ahead. I can tell.",
+                "How did you even see that path?")
         }
         if hopCount >= 4 {
             if forwardProgress >= 3 {
                 return pick(
-                    "Four hops, \(forwardProgress) rows closer. That's a statement.",
-                    "You just covered \(forwardProgress) rows in four hops. Wow.",
-                    "Four hops and \(forwardProgress) rows of progress. Respect.")
+                    "Four hops and every one moved you forward. No waste.",
+                    "That chain covered real ground.",
+                    "Straight through the middle. Bold and clean.")
             }
             return pick(
-                "Four-hop chain. You're getting comfortable with these.",
-                "I blinked and you hopped four times.",
                 "Four hops. That path wasn't obvious, either.",
-                "You chained four together. I'm paying attention now.")
+                "I blinked and you were four spaces away.",
+                "You're getting comfortable chaining these together.",
+                "Four in a row. You saw that before you started, right?")
         }
         // hopCount == 3
         if forwardProgress >= 3 {
             return pick(
-                "Three hops, \(forwardProgress) rows gained. Every one counted.",
-                "Three clean hops, all forward. No waste.",
-                "That three-hop chain covered real ground.")
+                "Three clean hops, all forward.",
+                "Every hop counted there. Nice.",
+                "That chain covered real ground.")
         }
         if forwardProgress <= 0 {
             return pick(
-                "Three hops to end up right there?",
-                "That chain looked impressive until I saw where you landed.",
-                "Three hops and you're no closer. The scenic route?",
-                "A lot of hopping for a lateral move.")
+                "That chain looked good, but check where you ended up.",
+                "A lot of hopping to stay in the same spot.",
+                "Sometimes a shorter path gets you further.",
+                "The scenic route. Nice view at least?")
         }
         return pick(
-            "Three-hop chain. You're getting the hang of these.",
-            "Nice triple hop.",
-            "Three in a row. You saw that path before you started, didn't you?",
-            "Clean three-hop chain.")
+            "Nice chain.",
+            "You're getting the hang of hopping.",
+            "Three in a row. Smooth.",
+            "You saw that path before you started, didn't you?")
     }
 
     static func longHop(turnsSinceLast: Int) -> String {
         if turnsSinceLast >= 7 {
             return pick(
-                "It's been \(turnsSinceLast) turns since your last big hop. Welcome back.",
-                "\(turnsSinceLast) turns of small steps and then that. Worth the wait.",
-                "I was starting to miss the long hops. \(turnsSinceLast) turns!",
-                "One big hop just made up for \(turnsSinceLast) turns of stepping.")
+                "There it is! I was wondering when you'd spot one.",
+                "It's been a while since you made a big hop. Welcome back.",
+                "One hop just made up for a lot of small steps.",
+                "That's what I've been waiting for you to see.")
         }
         return pick(
             "Now that's a hop.",
-            "One hop, maximum distance. Love to see it.",
             "You flew right over the crowd.",
             "Why take five steps when one hop does it?",
-            "That's the kind of hop that wins games.")
+            "That's the kind of hop that changes a game.",
+            "Big hops like that are how you catch up.")
     }
 
     static func settingUpHop(setupsGained: Int) -> String {
         if setupsGained >= 2 {
             return pick(
-                "That move opened up \(setupsGained) different long hops. Clever.",
-                "\(setupsGained) new runways from one little step. I see you.",
-                "One move and suddenly you have \(setupsGained) big hops waiting.")
+                "That move opened up more than one path. Clever.",
+                "One little step with a lot of follow-up. I see you.",
+                "Suddenly you have options. Nice setup.")
         }
         return pick(
-            "I see what that move is really about. Setting up a big hop.",
-            "That piece isn't done yet, is it? You're building a runway.",
+            "That piece isn't done yet, is it?",
             "Innocent-looking move. I know better.",
             "You're lining something up. I can feel it.",
-            "That wasn't a move. That was the first half of a move.",
-            "Subtle. But I see the long hop you're creating.")
+            "That wasn't just a move. That was a setup.",
+            "Quiet moves like that are the dangerous ones.")
     }
 
     static func destroyedSetup(setupsLost: Int) -> String {
         if setupsLost >= 2 {
             return pick(
-                "That landed on \(setupsLost) of my setups at once. Well played.",
-                "I had \(setupsLost) long hops planned through there. Had.",
-                "\(setupsLost) of my shortcuts, gone. One move. Impressive.")
+                "You just blocked two of my shortcuts at once.",
+                "I had plans through there. Had.",
+                "Well, there go my options.")
         }
         return pick(
             "I had a hop lined up right there. You saw that, didn't you?",
-            "You landed in my runway. Coincidence? I doubt it.",
-            "That was going to be a beautiful long hop. Was.",
-            "There goes my shortcut. Well spotted.",
-            "Of all the spaces on the board, you found my launch pad.",
-            "I was saving that gap. Guess not anymore.")
+            "That was going to be a nice shortcut. Was.",
+            "Of all the spaces on the board, you found mine.",
+            "Well spotted. That was my runway.",
+            "You landed right in my way. On purpose, I bet.")
     }
 
     // MARK: - Bad
 
     static func longHopHint() -> String {
         pick(
-            "You can hop further than one space, you know.",
-            "There's a big hop available if you look for it.",
-            "One of your pieces can hop a huge gap right now.",
-            "Small steps work, but there's a long hop on the board.",
-            "Don't overlook the long hops. There's one waiting.",
-            "Look for the long hops. They're game-changers.")
+            "Have you tried hopping over a bigger gap?",
+            "There might be a longer hop hiding on the board.",
+            "Small steps work, but look for the big jumps too.",
+            "One of your pieces might be able to leap further than you think.",
+            "Look around. There's a hop worth finding.")
     }
 
     static func notMovingForward(wentBackward: Bool) -> String {
         if wentBackward {
             return pick(
-                "That piece just moved further from my side.",
-                "You're retreating? Bold strategy.",
-                "My corner is the other direction.",
-                "That piece was closer to the goal before you moved it.")
+                "That piece moved further from the goal.",
+                "My corner is the other way.",
+                "Going backwards can work, but make sure it's on purpose.",
+                "That one drifted the wrong direction.")
         }
         return pick(
-            "That was more of a sidestep than a move forward.",
-            "You rearranged the furniture but didn't move in.",
+            "That was more sideways than forward.",
+            "Try to move toward my side when you can.",
             "Sideways keeps you busy but doesn't close the gap.",
-            "Lateral moves like that let me pull ahead.")
+            "Forward moves are usually worth more than lateral ones.")
     }
 
     // MARK: - Neutral / Environmental
@@ -150,65 +146,60 @@ enum Commentary {
         if turnNumber <= 3 {
             return pick(
                 "Take your time. The opening matters.",
-                "No rush. Figure out the board first.",
-                "The first few turns are worth thinking about.")
+                "No rush. Feel out the board first.",
+                "The first few moves are worth thinking about.")
         }
         return pick(
-            "Take your time. I'm not going anywhere.",
-            "Still thinking? Must be a tough board.",
+            "Take your time.",
             "I'll wait. Plan something good.",
             "No rush. Good moves are worth the wait.",
-            "Whenever you're ready. I've got all day.")
+            "Whenever you're ready.")
     }
 
     static func cantSwitchWhileHopping() -> String {
         pick(
-            "You're mid-chain. Finish hopping or hold to stop.",
-            "Can't switch pieces in the middle of a chain.",
-            "Still hopping. Hold the piece down to end your turn.",
-            "Finish this chain first, then pick a new piece.",
-            "Hold down on your piece to end the turn early.")
+            "You're still mid-hop. Hold the piece when you're done.",
+            "Finish this chain first, or hold down to stop.",
+            "Still hopping — hold your piece to end the turn.",
+            "You can stop the chain anytime. Just hold the piece down.")
     }
 
     static func notYourPiece() -> String {
         pick(
-            "That's mine. You can't move my pieces.",
-            "Nice try, but those are my pieces.",
-            "Wrong color. Yours are the other ones.",
-            "I'll handle my own pieces, thanks.",
-            "That one's mine. Yours are the other color.")
+            "That one's mine.",
+            "Those are my pieces. Yours are the other color.",
+            "Wrong side! Try tapping one of yours.",
+            "That's one of mine. You want the other color.")
     }
 
     static func indecisive(selectionCount: Int) -> String {
         if selectionCount >= 6 {
             return pick(
-                "\(selectionCount) pieces and counting. At some point you have to commit.",
-                "You've auditioned \(selectionCount) pieces for this turn.",
-                "That's \(selectionCount) different pieces now. Want me to pick?",
-                "Take your time, but \(selectionCount) is a lot of options.")
+                "You've looked at a lot of pieces. Any one of them could work.",
+                "Sometimes the first instinct is the right one.",
+                "Want a hint? Just pick whichever feels right.",
+                "There's no wrong choice here. Just go for it.")
         }
         return pick(
-            "You keep picking up pieces and putting them back.",
+            "Still deciding? Take your time.",
             "Any of those pieces would work, honestly.",
-            "Pick one and go with it. Trust your gut.",
-            "Sometimes the first instinct is the right one.",
-            "Every piece you touch is a piece you don't move.")
+            "Go with your gut. You can't really go wrong.",
+            "Sometimes it helps to just pick one and see what opens up.")
     }
 
     static func circularChain(hopCount: Int, extraHops: Int) -> String {
         if extraHops >= 5 {
             return pick(
-                "\(hopCount) hops to end up right here. That's commitment.",
-                "That was \(extraHops) more hops than you needed. Grand tour.",
-                "\(hopCount) hops. You needed \(hopCount - extraHops). But hey, cardio.",
-                "I admire the effort. \(hopCount) hops for a very short trip.")
+                "That was a big loop. You ended up close to where you started.",
+                "Long chain, but check where you landed.",
+                "All those hops and you're almost back where you began.",
+                "That was fun to watch, but there might've been a shorter way.")
         }
         return pick(
-            "That chain went on an adventure and came right back.",
-            "\(hopCount) hops to travel what, one space? There's a shortcut.",
-            "You took \(extraHops) extra hops. There was a shorter path.",
-            "The scenic route. Nice view at least?",
-            "That chain covered a lot of ground, just not forward.")
+            "That chain looped around a bit. There might be a straighter path.",
+            "You ended up pretty close to where you started.",
+            "The scenic route. Try to aim further forward next time.",
+            "Sometimes a shorter chain gets you further.")
     }
 
     // MARK: - Helpers

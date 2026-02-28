@@ -60,6 +60,7 @@ class GameState: ObservableObject {
     private var playerHopCount = 0
     private var commentGen = 0
     private var hasShownLongHopTutorial = false
+    private var hasShownIndicatorTip = false
     private var longHopPiece: Int = 0
     private var longHopDest: Int = 0
     private var longHopPivot: Int = 0
@@ -79,22 +80,23 @@ class GameState: ObservableObject {
     private var lastGettingBetterTurn = 0
 
     private static let chainIdleReminders = [
-        "Remember, hold to end your turn.",
-        "You can hold the piece to stop here.",
-        "Hold to finish your turn, if you're done.",
-        "Whenever you're ready — hold to end.",
+        "You can stop here — just hold the piece down.",
+        "Happy with this spot? Hold the piece to finish.",
+        "Hold your piece when you're ready to end the turn.",
+        "Whenever you're done hopping, hold the piece.",
     ]
 
     init() {
         tutorialHighlight = 111
         tutorialArrowTarget = 111
         tutorialArrowVisible = true
-        cpuComment = "Start with this piece."
+        cpuComment = "Try this piece first."
     }
 
     private func showTutorialText(_ text: String, persist: Bool = true) {
         showComment(text, duration: persist ? 3600 : 5)
     }
+
 
     private func snapArrowPosition(_ cell: Int) {
         var t = Transaction(animation: nil)
@@ -178,6 +180,7 @@ class GameState: ObservableObject {
         tutorialArrowTarget = nil
         tutorialArrowVisible = false
         hasShownLongHopTutorial = false
+        hasShownIndicatorTip = false
         hopOverlay = nil
         hopOverlayVisible = false
         hopOverlayOld = nil
@@ -308,19 +311,19 @@ class GameState: ObservableObject {
                     tutorialStep = .moveFirst
                     tutorialHighlight = nil
                     setArrowTarget(102, move: true)
-                    showTutorialText("Step to the dot.")
+                    showTutorialText("Move it here.")
                 } else if tutorialStep == .selectSecond {
                     validMoves = [111]
                     tutorialStep = .moveSecond
                     tutorialHighlight = nil
                     setArrowTarget(111, move: true)
-                    showTutorialText("Hop over a piece to the ring.")
+                    showTutorialText("Now jump over a piece.")
                 } else if tutorialStep == .longHopSelect {
                     validMoves = [longHopDest]
                     tutorialStep = .longHopMove
                     tutorialHighlight = nil
                     setArrowTarget(longHopDest, move: true)
-                    showTutorialText("Hop the gap.")
+                    showTutorialText("See the gap? Jump it.")
                 }
             } else if !isHopping {
                 if model.pieces[index] >= 0 && model.pieces[index] != model.currentPlayer {
@@ -348,19 +351,19 @@ class GameState: ObservableObject {
                 tutorialStep = .moveFirst
                 tutorialHighlight = nil
                 setArrowTarget(102, move: true)
-                showTutorialText("Step to the dot.")
+                showTutorialText("Move it here.")
             } else if tutorialStep == .selectSecond {
                 validMoves = [111]
                 tutorialStep = .moveSecond
                 tutorialHighlight = nil
                 setArrowTarget(111, move: true)
-                showTutorialText("Hop over a piece to the ring.")
+                showTutorialText("Now jump over a piece.")
             } else if tutorialStep == .longHopSelect {
                 validMoves = [longHopDest]
                 tutorialStep = .longHopMove
                 tutorialHighlight = nil
                 setArrowTarget(longHopDest, move: true)
-                showTutorialText("Hop the gap.")
+                showTutorialText("See the gap? Jump it.")
             }
         } else if model.pieces[index] >= 0 {
             trackInvalidTap(.opponentPiece)
@@ -398,15 +401,15 @@ class GameState: ObservableObject {
                 validMoves = [89]
                 tutorialStep = .hopSecond
                 setArrowTarget(89, move: true)
-                showTutorialText("That's a hop. You can keep going.")
+                showTutorialText("That's a hop. See another? Keep going.")
             } else if tutorialStep == .hopSecond {
                 validMoves = []
-                showTutorialText("Hold the piece to end your turn.")
+                showTutorialText("Nice chain. Hold the piece when you're done.")
             } else if tutorialStep == .longHopMove {
                 tutorialStep = nil
                 setArrowTarget(nil)
                 hasShownLongHopTutorial = true
-                showComment("The gap before and after must be equal. Count the spaces!", duration: 6)
+                showComment("That's a long hop — the spaces before and after the piece must match.", duration: 6)
             }
 
             if isHopping && !validMoves.isEmpty {
@@ -570,7 +573,7 @@ class GameState: ObservableObject {
         if tutorialStep == .moveFirst {
             tutorialStep = .waitCPU1
             setArrowTarget(nil)
-            showTutorialText("That's a step. Your turn is over.", persist: false)
+            showTutorialText("Good. That's called a step — one space. My turn.", persist: false)
         } else if tutorialStep == .hopSecond {
             tutorialStep = .waitCPU2
             setArrowTarget(nil)
@@ -942,12 +945,12 @@ class GameState: ObservableObject {
                 tutorialStep = .selectSecond
                 tutorialHighlight = 118
                 setArrowTarget(118)
-                showTutorialText("Now try this piece.")
+                showTutorialText("Your turn. Try this one.")
             } else if tutorialStep == .waitCPU2 {
                 tutorialStep = nil
                 tutorialHighlight = nil
                 setArrowTarget(nil)
-                showComment("Get all your pieces to my side. Your turn.")
+                showComment("You're getting it. Move all your pieces to my side — that's how you win.")
             }
 
             if tutorialStep == nil && !hasShownLongHopTutorial {
@@ -959,8 +962,14 @@ class GameState: ObservableObject {
                     tutorialStep = .longHopSelect
                     tutorialHighlight = hop.piece
                     setArrowTarget(hop.piece)
-                    showTutorialText("Try this one.")
+                    showTutorialText("One more thing. Try this piece.")
                 }
+            }
+
+            // One-time tip: explain dots vs rings now that long hops are unlocked
+            if tutorialStep == nil && hasShownLongHopTutorial && !hasShownIndicatorTip {
+                hasShownIndicatorTip = true
+                showComment("When you tap a piece, dots are steps and rings are hops. Only hops can be chained.", duration: 7)
             }
 
             // Gentle long-hop reminder if player hasn't used one in a while
