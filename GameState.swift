@@ -516,11 +516,11 @@ class GameState: ObservableObject {
         chainIdleTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, isHopping else { return }
-            showComment(Self.chainIdleReminders.randomElement()!)
+            showComment(Self.chainIdleReminders.randomElement()!, duration: 8.0)
             while !Task.isCancelled && isHopping {
                 try? await Task.sleep(for: .seconds(20))
                 guard !Task.isCancelled, isHopping else { return }
-                showComment(Self.chainIdleReminders.randomElement()!)
+                showComment(Self.chainIdleReminders.randomElement()!, duration: 8.0)
             }
         }
     }
@@ -917,6 +917,8 @@ class GameState: ObservableObject {
                 }
             }
 
+            try? await Task.sleep(for: .milliseconds(300))
+            guard gameGen == gen else { return }
             SoundEngine.shared.play(.cpuDone)
 
             prePlayerGame = model

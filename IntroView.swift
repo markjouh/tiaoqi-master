@@ -12,6 +12,7 @@ struct IntroView: View {
     @State private var pieceFillProgress: CGFloat = 0
     @State private var boardGlow: Double = 0
     @State private var warpActive = false
+    @State private var advancing = false
 
     static let pages: [(text: String, highlight: String?)] = [
         (
@@ -141,7 +142,9 @@ struct IntroView: View {
     }
 
     private func advance() {
+        guard !advancing else { return }
         if page < Self.pages.count - 1 {
+            advancing = true
             let nextPage = page + 1
             SoundEngine.shared.play(.introTap)
             withAnimation(.easeOut(duration: 0.3)) {
@@ -185,8 +188,11 @@ struct IntroView: View {
                 default:
                     break
                 }
+                try? await Task.sleep(for: .milliseconds(600))
+                advancing = false
             }
         } else {
+            advancing = true
             SoundEngine.shared.play(.introTap)
             withAnimation(.easeOut(duration: 0.6)) {
                 showIntro = false
@@ -229,7 +235,7 @@ private struct IntroWarpLayer: View {
                     let raw = phase + CGFloat(i) / 6.0
                     let p = raw - raw.rounded(.down) // fmod 0..<1
                     let extraMargin: CGFloat = p * spacing * 3.5
-                    let opacity: Double = Double(pow(1.0 - p, 2)) * 0.2
+                    let opacity: Double = Double(pow(1.0 - p, 2)) * 0.4
                     let star = StarPerimeterShape(
                         perimeterIndices: perimeterIndices,
                         spacing: spacing, center: center,

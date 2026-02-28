@@ -5,14 +5,21 @@ final class SoundEngine {
     static let shared = SoundEngine()
 
     private let engine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
+    private let playerNodes: [AVAudioPlayerNode]
+    private var nextNode = 0
     private let sampleRate: Double = 44100
     private let format: AVAudioFormat
 
     private init() {
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
-        engine.attach(playerNode)
-        engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+        var nodes: [AVAudioPlayerNode] = []
+        for _ in 0..<4 {
+            let node = AVAudioPlayerNode()
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: format)
+            nodes.append(node)
+        }
+        playerNodes = nodes
         engine.mainMixerNode.outputVolume = 0.4
         try? engine.start()
     }
@@ -25,8 +32,10 @@ final class SoundEngine {
     func play(_ sound: Sound) {
         if !engine.isRunning { try? engine.start() }
         let buffer = generateBuffer(for: sound)
-        playerNode.scheduleBuffer(buffer, at: nil)
-        if !playerNode.isPlaying { playerNode.play() }
+        let node = playerNodes[nextNode]
+        nextNode = (nextNode + 1) % playerNodes.count
+        node.scheduleBuffer(buffer, at: nil)
+        if !node.isPlaying { node.play() }
     }
 
     // MARK: - Synthesis
@@ -39,7 +48,7 @@ final class SoundEngine {
     private func generateBuffer(for sound: Sound) -> AVAudioPCMBuffer {
         switch sound {
         case .pickup:
-            return toneSwoop(fromHz: vary(340), toHz: vary(480), duration: vary(0.07), wave: .triangle, volume: 0.4)
+            return knock(hz: vary(440), duration: vary(0.06), volume: 0.3)
         case .place:
             return knock(hz: vary(220), duration: vary(0.09), volume: 0.5)
         case .hopTick:
@@ -55,9 +64,9 @@ final class SoundEngine {
         case .turnEnd:
             return knock(hz: vary(300), duration: 0.04, volume: 0.3)
         case .introOutline:
-            return pencilDraw(centerHz: 5000, duration: 2.0, volume: 0.06)
+            return pencilDraw(centerHz: vary(5000, by: 0.15), duration: 2.0, volume: 0.06)
         case .introTrace:
-            return pencilDraw(centerHz: 5200, duration: 2.0, volume: 0.05)
+            return pencilDraw(centerHz: vary(5200, by: 0.15), duration: 2.0, volume: 0.05)
         case .introFill:
             return resonantPulse(hz: 140, duration: 0.5, volume: 0.3)
         case .introWarp:
@@ -85,7 +94,7 @@ final class SoundEngine {
         return Float(max(0, pow(1.0 - decay, release > 0 ? 1.0 / release : 3.0)))
     }
 
-    /// Percussive "tock" — fast pitch drop with noise, like ceramic on wood.
+    /// Soft ceramic tap — gentle pitch settle with light texture.
     private func knock(hz: Double, duration: Double, volume: Float) -> AVAudioPCMBuffer {
         let count = Int(sampleRate * duration)
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
@@ -94,15 +103,13 @@ final class SoundEngine {
         var phase = 0.0
         for i in 0..<count {
             let t = Double(i) / Double(count)
-            // Pitch drops quickly from 3x to 1x base — percussive attack
-            let pitchMult = 1.0 + 2.0 * pow(1.0 - t, 3.0)
+            // Gentle pitch settle from 1.5x to 1x
+            let pitchMult = 1.0 + 0.5 * pow(1.0 - t, 2.0)
             let freq = hz * pitchMult
             phase += freq / sampleRate
-            // Sharp exponential decay envelope
-            let env = Float(pow(1.0 - t, 4.0))
-            // Mix triangle wave with noise for woody character
-            let tone = sample(.triangle, phase: phase)
-            let noise = Float.random(in: -1...1) * Float(pow(1.0 - t, 6.0)) * 0.3
+            let env = Float(pow(1.0 - t, 3.0))
+            let tone = sample(.sine, phase: phase)
+            let noise = Float.random(in: -1...1) * Float(pow(1.0 - t, 8.0)) * 0.15
             data[i] = (tone + noise) * env * volume
         }
         return buffer
@@ -190,30 +197,38 @@ final class SoundEngine {
 
     // MARK: - Intro Synthesis
 
-    /// Band-passed white noise — pencil-on-paper texture.
-    /// Simple single-pole bandpass via per-sample IIR.
+    /// Band-passed white noise with wandering frequency — pen-on-paper texture.
     private func pencilDraw(centerHz: Double, duration: Double,
                             volume: Float) -> AVAudioPCMBuffer {
         let count = Int(sampleRate * duration)
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
         buffer.frameLength = AVAudioFrameCount(count)
         let data = buffer.floatChannelData![0]
-        // Resonant bandpass coefficients
-        let bw = centerHz * 0.3 // narrow bandwidth for smooth pen texture
-        let r = exp(-.pi * bw / sampleRate)
-        let cosFreq = cos(2.0 * .pi * centerHz / sampleRate)
-        let a1 = -2.0 * r * cosFreq
-        let a2 = r * r
+        let bw = centerHz * 0.3
+        // Randomize wander speed and range per call
+        let wanderRate1 = Double.random(in: 1.5...3.5)
+        let wanderRate2 = Double.random(in: 4.0...7.0)
+        let wanderDepth = Double.random(in: 0.15...0.35)
+        let phase1 = Double.random(in: 0...(2.0 * .pi))
+        let phase2 = Double.random(in: 0...(2.0 * .pi))
         var y1 = 0.0, y2 = 0.0
         for i in 0..<count {
             let t = Double(i) / Double(count)
+            // Wander with two mixed sine waves at random phases
+            let w = wanderDepth * (0.6 * sin(t * wanderRate1 * 2.0 * .pi + phase1)
+                                 + 0.4 * sin(t * wanderRate2 * 2.0 * .pi + phase2))
+            let hz = centerHz * (1.0 + w)
+            let r = exp(-.pi * bw / sampleRate)
+            let cosFreq = cos(2.0 * .pi * hz / sampleRate)
+            let a1 = -2.0 * r * cosFreq
+            let a2 = r * r
             let noise = Double.random(in: -1...1)
-            // 2-pole bandpass
             let y0 = noise - a1 * y1 - a2 * y2
             y2 = y1
             y1 = y0
-            // Gentle fade in/out
-            let env = Float(sin(t * .pi)) * volume
+            // Gentle fade in/out with slight random amplitude bumps
+            let micro = 1.0 + 0.15 * sin(t * 13.0 * 2.0 * .pi)
+            let env = Float(sin(t * .pi) * micro) * volume
             data[i] = Float(y0) * (1.0 - Float(r)) * env
         }
         return buffer
