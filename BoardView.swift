@@ -21,6 +21,7 @@ struct BoardView: View {
     @State private var rippleScale: CGFloat = 0
     @State private var rippleOpacity: Double = 0
     @State private var dotPulse = false
+    @State private var breathe = false
     @State private var dragLiftScale: CGFloat = 1.0
     @State private var thinkingDotPhase = false
     @State private var celebrationPhase: CGFloat = 0
@@ -112,6 +113,11 @@ struct BoardView: View {
                     }
 
                     // Layer 3: Pieces
+                    let showBreathe = game.currentPlayer == 0
+                        && game.selectedPiece == nil
+                        && !game.isHopping
+                        && game.missedMoveOldPieces == nil
+                        && game.winner == nil
                     ForEach(0..<Board.count, id: \.self) { index in
                         let point = Board.screenPoint(for: index, spacing: spacing)
                         let isDragged = dragIndex == index
@@ -121,6 +127,16 @@ struct BoardView: View {
                         let isCrossfading = game.crossfadePieces.contains(where: { $0.index == index })
                         if displayPieces[index] >= 0 && !isDragged && !isGhostOrigin && !isCrossfading {
                             let isPlayer = displayPieces[index] == 0
+
+                            // Breathing ring — player's turn, nothing selected
+                            if isPlayer && showBreathe {
+                                Circle()
+                                    .stroke(Color.white.opacity(breathe ? 0.45 : 0.2), lineWidth: 1.5)
+                                    .frame(width: pieceSize + 5, height: pieceSize + 5)
+                                    .scaleEffect(reduceMotion ? 1.0 : (breathe ? 1.08 : 1.0))
+                                    .position(elemPos)
+                            }
+
                             PieceView(isPlayer: isPlayer, size: pieceSize)
                                 .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
                                 .scaleEffect(game.settlingPiece == index ? 1.08 : 1.0)
@@ -425,6 +441,18 @@ struct BoardView: View {
                         dotPulse = false
                         withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
                             dotPulse = true
+                        }
+                    }
+                }
+                .onChange(of: game.selectedPiece == nil && game.currentPlayer == 0) { _, shouldBreathe in
+                    if shouldBreathe {
+                        breathe = false
+                        withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                            breathe = true
+                        }
+                    } else {
+                        withAnimation(.easeOut(duration: 0.3)) {
+                            breathe = false
                         }
                     }
                 }

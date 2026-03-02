@@ -94,11 +94,12 @@ class GameState: ObservableObject {
     private var movesSinceLongHop = 0
     private var turnIdleTask: Task<Void, Never>?
     private var invalidTapCount = 0
-    private enum InvalidTapKind { case ownPieceWhileHopping, opponentPiece }
+    private enum InvalidTapKind { case ownPieceWhileHopping, opponentPiece, notYourTurn }
     private var lastInvalidTapKind: InvalidTapKind?
     private var pieceSelectionCount = 0
     private var playerLongHopDist = 0
     private var lastGettingBetterTurn = 0
+    private var turnsSinceMissedMove = 0
 
     private static let chainIdleReminders = [
         "You can stop here — just hold the piece down.",
@@ -200,8 +201,7 @@ class GameState: ObservableObject {
         tutorialHighlight = nil
         tutorialArrowTarget = nil
         tutorialArrowVisible = false
-        hasShownLongHopTutorial = false
-        hasShownIndicatorTip = false
+        // hasShownLongHopTutorial and hasShownIndicatorTip persist across games
         hopOverlays = []
         cpuTurnCount = 0
         playerMaxChain = 1
@@ -222,6 +222,7 @@ class GameState: ObservableObject {
         pieceSelectionCount = 0
         playerLongHopDist = 0
         lastGettingBetterTurn = 0
+        turnsSinceMissedMove = 0
         updateDebugDist()
     }
 
@@ -244,7 +245,7 @@ class GameState: ObservableObject {
         guard winner == nil, tapAnimIndex == nil else { return }
         guard model.currentPlayer == 0 else {
             if model.pieces[index] >= 0 {
-                trackInvalidTap(.opponentPiece)
+                trackInvalidTap(model.pieces[index] == 0 ? .notYourTurn : .opponentPiece)
                 shakePiece(index)
             }
             return
@@ -321,7 +322,7 @@ class GameState: ObservableObject {
                 resetInvalidTapCount()
                 pieceSelectionCount += 1
                 if tutorialStep == nil && pieceSelectionCount >= 4 {
-                    showComment(Commentary.indecisive(selectionCount: pieceSelectionCount))
+                    showComment(Commentary.indecisive(selectionCount: pieceSelectionCount), duration: 3.0)
                     pieceSelectionCount = 0
                 }
                 selectedPiece = index
@@ -360,7 +361,7 @@ class GameState: ObservableObject {
             resetInvalidTapCount()
             pieceSelectionCount += 1
             if tutorialStep == nil && pieceSelectionCount >= 4 {
-                showComment(Commentary.indecisive(selectionCount: pieceSelectionCount))
+                showComment(Commentary.indecisive(selectionCount: pieceSelectionCount), duration: 3.0)
                 pieceSelectionCount = 0
             }
             selectedPiece = index
@@ -556,7 +557,7 @@ class GameState: ObservableObject {
             let bfsOptimal = prePlayerGame.hopPath(from: from, to: movedTo).count - 1
             let extraHops = playerHopCount - bfsOptimal
             if extraHops >= 3 {
-                showComment(Commentary.circularChain(hopCount: playerHopCount, extraHops: extraHops))
+                showComment(Commentary.circularChain(hopCount: playerHopCount, extraHops: extraHops), duration: 3.0)
             }
         }
 
@@ -645,9 +646,11 @@ class GameState: ObservableObject {
         if invalidTapCount == 2 {
             switch kind {
             case .opponentPiece:
-                showComment(Commentary.notYourPiece())
+                showComment(Commentary.notYourPiece(), duration: 2.0)
             case .ownPieceWhileHopping:
-                showComment(Commentary.cantSwitchWhileHopping())
+                showComment(Commentary.cantSwitchWhileHopping(), duration: 2.5)
+            case .notYourTurn:
+                showComment(Commentary.notYourTurn(), duration: 2.0)
             }
         }
     }
@@ -662,7 +665,7 @@ class GameState: ObservableObject {
         turnIdleTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled, model.currentPlayer == 0, winner == nil else { return }
-            showComment(Commentary.takeYourTime(turnNumber: cpuTurnCount))
+            showComment(Commentary.takeYourTime(turnNumber: cpuTurnCount), duration: 3.0)
         }
     }
 
@@ -903,20 +906,28 @@ class GameState: ObservableObject {
                     showReaction(comment)
                 }
 
-                // "Did you see this?" — show the better move when player's was poor
+                // "Did you see this?" — show the better move when player's wasn't great
+                turnsSinceMissedMove += 1
                 let pct = totalMoves > 0 ? Double(rank) / Double(totalMoves) : 0.5
-                // More frequent when playing poorly: >0.8 = always, >0.6 = 50%, >0.5 = 25%
-                let showChance = pct > 0.8 ? 1.0 : pct > 0.6 ? 0.5 : pct > 0.5 ? 0.25 : 0.0
+                // Bottom 30%: always, then linear down to 0% at top
+                let showChance = pct >= 0.7 ? 1.0 : pct / 0.7
                 if showChance > 0, Double.random(in: 0...1) < showChance,
-                   cpuTurnCount >= 4 {
+                   cpuTurnCount >= 3, turnsSinceMissedMove >= 3 {
                     // Pick the strongest good move that's simple enough to follow
                     let maxHops = 3
                     let cutoff = max(1, totalMoves / 4)
+                    // Forward progress of the player's actual move
+                    let playerProgress = Engine.hexDist(from, 0) - Engine.hexDist(to, 0)
                     // Already sorted by score — first match is strongest
                     let picked = Array(playerRanked.prefix(cutoff))
                         .filter { $0.from != from || $0.to != to }
+                        .filter {
+                            let fp = Engine.hexDist($0.from, 0) - Engine.hexDist($0.to, 0)
+                            return fp >= playerProgress + 3
+                        }
                         .first { prePlayerGame.hopPath(from: $0.from, to: $0.to).count - 1 <= maxHops }
                     if let move = picked {
+                        turnsSinceMissedMove = 0
                         let path = prePlayerGame.hopPath(from: move.from, to: move.to)
                         let hops = path.count - 1
                         let baseDuration = 3.0
@@ -1136,12 +1147,12 @@ class GameState: ObservableObject {
 
         // 1. Getting better — rank trend improving, later in game
         if cpuTurnCount >= 8 && playerRankHistory.count >= 4
-            && cpuTurnCount - lastGettingBetterTurn >= 10 {
+            && cpuTurnCount - lastGettingBetterTurn >= 8 {
             let recent = playerRankHistory.suffix(3)
             let earlier = playerRankHistory.prefix(2)
             let recentAvg = Double(recent.reduce(0, +)) / Double(recent.count)
             let earlierAvg = Double(earlier.reduce(0, +)) / Double(earlier.count)
-            if recentAvg < earlierAvg * 0.6 && recentAvg <= 2 {
+            if recentAvg < earlierAvg * 0.75 && recentAvg <= 5 {
                 lastGettingBetterTurn = cpuTurnCount
                 return Commentary.gettingBetter(turnNumber: cpuTurnCount)
             }
